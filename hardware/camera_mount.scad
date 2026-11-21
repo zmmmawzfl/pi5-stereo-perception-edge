@@ -150,7 +150,8 @@ difference() {
     translate([0, 0, -0.1])
         cylinder(h = tripod_trap_h, d = tripod_trap_d, center = false, $fn = 6);
 
-    // 给三脚架螺钉头留一点底部沉孔
+    // 螺母入口倒角：Ø12 > 六角对边 11.26，只在 6 条边处各削 0.371 mm，
+    // 相当于把槽口稍许喇叭开，螺母好放（不是螺钉头沉孔，13 对角坑已经比它大）
     translate([0, 0, -0.1])
         cylinder(h = 1.2, d = 12.0, center = false);
 }
