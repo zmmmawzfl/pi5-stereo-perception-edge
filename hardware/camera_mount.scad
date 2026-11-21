@@ -7,6 +7,7 @@
 // 通孔是 Ø2.4 水平孔，顶部做了 45° 泪滴，避免 FDM 把孔顶拉塌成椭圆。
 // 打印前务必用卡尺量你手头的板：孔距、孔径、板厚、排线座高度、镜头中心偏移。
 // 基线 = 两个镜头中心距离，不是两块 PCB 边缘距离。
+// 三种形态同一个文件：默认 130x38 独立版本；stack=1 与 Pi 托盘叠装；lid=1 当 Pi 5 盒子顶盖（底板放大到 132x70 + 两条排线槽）。
 
 /* [Baseline] */
 baseline = 80;          // 镜头中心距；推荐 80（近距操作/室内）
@@ -49,12 +50,27 @@ m3_nut_h = 3.2;         // M3 螺母槽深 = 螺母厚 2.4 + 0.8
 m3_clear_d = 3.4;       // M3 过孔
 fan_size = 40;          // 风扇边长（40x40x20 独立风扇）
 fan_hole = 32;          // 风扇安装孔距（40mm 风扇标准 32，不是 40）
-fan_cx = 0;             // 风扇中心 X（相机条坐标；改这个让风对准 SoC）
+fan_cx = -10;           // 风扇中心 X：Pi 的 USB/以太网座占 x 16.5–32.5（掉头装时 -52.5..-36.5），
+                         // 风扇 40 宽不能越界 → 中心只能落在 (-16.5,-3.5)，取 -10 正好居中、两种朝向都躲开
 fan_cy = -11;           // 风扇中心 Y（-11 = 相机条 Y 向正中）
 fan_boss_d = 8;         // 风扇立柱外径
 fan_boss_h = 6;         // 风扇立柱高度 = 风扇顶面与相机条底面之间的进风缝
 
+/* [Lid：当 Pi 5 盒子的顶盖（2026-11-22 追加）] */
+lid = 0;                // 1 = 顶盖版：底板放大到 132x70（盖住盒子）、开两条排线槽；风扇/4 个 M3 孔与 stack 版相同
+lid_len = 132;          // 顶盖长（= 盒子外廓）
+lid_depth = 70;         // 顶盖深（= 盒子外廓）
+lid_r = 8;              // 顶盖四角圆角（与盒子同半径）
+rib_x0 = 50;            // 排线槽：|x| 从 50 到 62，必须留在盒子内腔里（|x|<63，盒壁占 63..66）
+rib_x1 = 62;
+rib_y0 = 8;             // 排线槽 y 8..18：**不能压到前侧 M3 螺钉头**（头 Ø5.5 在 y 1.25..6.75），
+rib_d = 10;             // 留 1.25 间隙，螺钉头才有完整的承力环；y 上沿 18 距盒壁内面 21 还有 3
+
 $fn = 32;
+
+// lid 与 stack 都要风扇立柱和 4 个 M3 孔，统一用这个开关
+stack_eff = (stack == 1 || lid == 1) ? 1 : 0;
+lid_cy = -11;           // 顶盖中心 Y：相机底板本来就在 y -30..8，中心就在 -11，放大时不挪动相机
 
 // 立板中心 = PCB 中心；镜头中心相对 PCB 中心偏移 lens_dx/lens_dz。
 plate_spacing = baseline - 2 * lens_dx;
@@ -132,9 +148,15 @@ module gusset(cx, side) {
 
 module body() {
     union() {
-        // 底板
-        translate([-base_len / 2, -base_depth + 8, 0])
-            cube([base_len, base_depth, base_t]);
+        // 底板：普通版 130x38；顶盖版放大到 132x70 圆角板，四角与盒子同半径
+        if (lid == 1)
+            hull()
+                for (sx = [-1, 1], sy = [-1, 1])
+                    translate([sx * (lid_len / 2 - lid_r), lid_cy + sy * (lid_depth / 2 - lid_r), 0])
+                        cylinder(h = base_t, r = lid_r);
+        else
+            translate([-base_len / 2, -base_depth + 8, 0])
+                cube([base_len, base_depth, base_t]);
 
         // 两片立板
         plate(-plate_spacing / 2);
@@ -146,8 +168,8 @@ module body() {
             gusset( plate_spacing / 2, sx);
         }
 
-        // 叠装版：底面往下伸 4 根风扇立柱，给 40x40x20 风扇留进风缝
-        if (stack == 1)
+        // 叠装/顶盖版：底面往下伸 4 根风扇立柱，给 40x40x20 风扇留进风缝
+        if (stack_eff == 1)
             for (fx = [-1, 1], fy = [-1, 1])
                 translate([fan_cx + fx * fan_hole / 2, fan_cy + fy * fan_hole / 2, -fan_boss_h])
                     cylinder(h = fan_boss_h + 0.05, d = fan_boss_d);
@@ -175,7 +197,7 @@ difference() {
     translate([0, 0, -0.1])
         cylinder(h = 1.2, d = 12.0, center = false);
 
-    if (stack == 1) {
+    if (stack_eff == 1) {
         // 后侧两个 M3 立柱孔（叠装时 M3x55 从这里穿下去，进托盘的螺母）
         for (sx = [-1, 1])
             translate([sx * (base_len / 2 - 6), stack_y2, -fan_boss_h - 0.1])
@@ -195,13 +217,22 @@ difference() {
                 cylinder(h = base_t - m3_nut_h + 0.1, d = m3_clear_d, center = false);
         }
     }
+
+    // 顶盖版：两条排线槽。相机模组的 FPC 座在板的外侧竖边、排线朝外走，
+    // 从 PCB 下沿垂到顶盖上表面、直接落进这两条槽进盒子，绕开立柱与加强筋。
+    if (lid == 1)
+        for (sx = [-1, 1])
+            translate([sx == 1 ? rib_x0 : -rib_x1, rib_y0, -0.1])
+                cube([rib_x1 - rib_x0, rib_d, base_t + 0.2]);
 }
 }
 
 // 叠装版的零件要底面朝下打印：立柱在 -fan_boss_h..0，整体抬到 0 以上再导出
-translate([0, 0, stack == 1 ? fan_boss_h : 0]) mount_all();
+translate([0, 0, stack_eff == 1 ? fan_boss_h : 0]) mount_all();
 
 echo(str("baseline = ", baseline, " mm, plate spacing = ", plate_spacing, " mm"));
+if (lid == 1)
+    echo(str("顶盖版：底板 ", lid_len, " x ", lid_depth, " mm（与盒子外廓一致），排线槽 2 条 ", rib_x1 - rib_x0, " x ", rib_d, "，风扇中心 x=", fan_cx));
 echo(str("PCB 架空 ", standoff_h, " mm，M2 ", screw_mode == 0 ? "自攻×8" : str("机牙×8 + 六角螺母×8（对边 ", nut_af, "，深 ", nut_h, "）"), "，孔距 ", hole_dx, "x", hole_dy));
 // 打印方向：底板贴床，立板朝上；螺母槽开口朝后（-Y），不需要在腔里塞支撑。
 // 支撑只加在两处：8 个立柱的圆柱下表面、底板中间 1/4-20 螺母槽的顶（≥5mm 跨度）。
