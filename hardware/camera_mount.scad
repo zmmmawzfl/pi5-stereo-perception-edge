@@ -41,6 +41,19 @@ tripod_d = 6.4;         // 1/4-20 螺钉过孔
 tripod_trap_d = 13;     // 1/4-20 六角螺母对角间隙（按你的螺母实测）
 tripod_trap_h = 5.6;    // 螺母槽深；底板 8mm，留 2.4mm 顶
 
+/* [Stack：与 Pi 5 托盘叠装（2026-11-21 追加）] */
+stack = 0;              // 1 = 叠装版：后侧加 2 个 M3 立柱孔 + 底面加 4 个风扇螺母槽与 6mm 风扇立柱
+stack_y2 = -25;         // 后侧 M3 立柱孔的 Y（前侧沿用原来的 Y=+4 扎带孔，正好对齐）
+m3_nut_af = 5.7;        // M3 六角螺母对边间隙：ISO 4032 M3 对边 5.5 + 0.2
+m3_nut_h = 3.2;         // M3 螺母槽深 = 螺母厚 2.4 + 0.8
+m3_clear_d = 3.4;       // M3 过孔
+fan_size = 40;          // 风扇边长（40x40x20 独立风扇）
+fan_hole = 32;          // 风扇安装孔距（40mm 风扇标准 32，不是 40）
+fan_cx = 0;             // 风扇中心 X（相机条坐标；改这个让风对准 SoC）
+fan_cy = -11;           // 风扇中心 Y（-11 = 相机条 Y 向正中）
+fan_boss_d = 8;         // 风扇立柱外径
+fan_boss_h = 6;         // 风扇立柱高度 = 风扇顶面与相机条底面之间的进风缝
+
 $fn = 32;
 
 // 立板中心 = PCB 中心；镜头中心相对 PCB 中心偏移 lens_dx/lens_dz。
@@ -132,16 +145,23 @@ module body() {
             gusset(-plate_spacing / 2, sx);
             gusset( plate_spacing / 2, sx);
         }
+
+        // 叠装版：底面往下伸 4 根风扇立柱，给 40x40x20 风扇留进风缝
+        if (stack == 1)
+            for (fx = [-1, 1], fy = [-1, 1])
+                translate([fan_cx + fx * fan_hole / 2, fan_cy + fy * fan_hole / 2, -fan_boss_h])
+                    cylinder(h = fan_boss_h + 0.05, d = fan_boss_d);
     }
 }
 
+module mount_all() {
 difference() {
     body();
 
-    // 底板四角留安装孔（可选：扎带/螺丝固定到平台）
+    // 底板前后四角留安装孔：前侧 Y=+4（扎带/螺丝），叠装时这两个孔就是往前走线柱的螺钉孔
     for (sx = [-1, 1]) {
-        translate([sx * (base_len / 2 - 6), 4, -0.1])
-            cylinder(h = base_t + 0.2, d = 3.4, center = false);
+        translate([sx * (base_len / 2 - 6), 4, -fan_boss_h - 0.1])
+            cylinder(h = base_t + fan_boss_h + 0.2, d = 3.4, center = false);
     }
 
     // 1/4-20 三脚架：底部平贴床面，螺母从底部嵌入
@@ -154,7 +174,32 @@ difference() {
     // 相当于把槽口稍许喇叭开，螺母好放（不是螺钉头沉孔，13 对角坑已经比它大）
     translate([0, 0, -0.1])
         cylinder(h = 1.2, d = 12.0, center = false);
+
+    if (stack == 1) {
+        // 后侧两个 M3 立柱孔（叠装时 M3x55 从这里穿下去，进托盘的螺母）
+        for (sx = [-1, 1])
+            translate([sx * (base_len / 2 - 6), stack_y2, -fan_boss_h - 0.1])
+                cylinder(h = base_t + fan_boss_h + 0.2, d = m3_clear_d, center = false);
+
+        for (fx = [-1, 1], fy = [-1, 1]) {
+            x = fan_cx + fx * fan_hole / 2;
+            y = fan_cy + fy * fan_hole / 2;
+            // 风扇立柱内的过孔
+            translate([x, y, -fan_boss_h - 0.1])
+                cylinder(h = fan_boss_h + 0.2, d = m3_clear_d, center = false);
+            // 风扇螺母槽：开在底板底面，螺母从下面推上去，靠槽顶受力（M3 螺母厚 2.4）
+            translate([x, y, -0.1])
+                cylinder(h = m3_nut_h + 0.1, d = m3_nut_af / cos(30), center = false, $fn = 6);
+            // 槽顶以上的过孔（螺钉尖端藏在这里，不到顶面）
+            translate([x, y, m3_nut_h])
+                cylinder(h = base_t - m3_nut_h + 0.1, d = m3_clear_d, center = false);
+        }
+    }
 }
+}
+
+// 叠装版的零件要底面朝下打印：立柱在 -fan_boss_h..0，整体抬到 0 以上再导出
+translate([0, 0, stack == 1 ? fan_boss_h : 0]) mount_all();
 
 echo(str("baseline = ", baseline, " mm, plate spacing = ", plate_spacing, " mm"));
 echo(str("PCB 架空 ", standoff_h, " mm，M2 ", screw_mode == 0 ? "自攻×8" : str("机牙×8 + 六角螺母×8（对边 ", nut_af, "，深 ", nut_h, "）"), "，孔距 ", hole_dx, "x", hole_dy));
