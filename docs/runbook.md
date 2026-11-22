@@ -64,13 +64,22 @@ python -m pc.receive.record_pairs --endpoint tcp://<PI_IP>:5555 \
 
 ## 2. 标定
 
-### 2a. 采棋盘格（Pi，录成标准录制目录）
+### 2a. 采棋盘格（Pi，当拍当验）
 
-把棋盘格放在 0.4–0.8 m，缓慢平移/倾斜，覆盖画面四角和不同姿态，录 100–200 对：
+把棋盘格放在 0.35–0.8 m，缓慢平移/倾斜，覆盖画面四角和不同距离。**推荐用采集工具而不是裸录**：
+它只在两只眼都检出完整 9x6 棋盘时才落盘，并实时提示 3x3 网格里还缺哪个方位
+（裸录 150 对、到 PC 上一标定才发现只有 9 对能用，是很常见的返工）。
 
 ```bash
-python -m pi.tools.record_pairs --out data/recordings/calib_board --frames 150
+python -m pi.tools.capture_calib --out data/recordings/calib_board \\
+    --target 15 --attempts 120 --width 1640 --height 1232
 ```
+
+只想要原始素材（不带检测）时仍可用 `pi.tools.record_pairs --frames 150`。
+
+采完先体检，再标定。**体检和标定都要在 x86 主机上跑**：Pi 5 上 `findChessboardCornersSB`
+实测 2 分钟不返回（`pc.calib.cli calibrate` 第一步就是它）。体检用 classic 检测器，
+Pi 上也能跑，命令见 [`macos-pc/docs/calibration_capture.md`](../macos-pc/docs/calibration_capture.md)。
 
 ### 2b. 在 PC 上直接标定（无需手工分左右目录）
 
