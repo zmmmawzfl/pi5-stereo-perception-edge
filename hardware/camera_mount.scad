@@ -75,6 +75,7 @@ rib_h = 3.5;            // 过线槽高（排线 0.3 厚，留足余量好穿）
 rib_zf = 10.5;          // 前口下沿：前口 10.5..14.0，正对板下沿（z=14）的排线座
 rib_zb = 8.0;           // 后口下沿：正好落在底板顶面 z=8，排线出来就贴着底板往后走
 rib_y = 0.25;           // 槽口在前后端面外各多切 0.25，保证切穿（不留薄膜）
+lip_r = 1.4;            // 前口上下沿、后口上沿各倒 R1.4 圆角（防刮排线）
 
 $fn = 32;
 
@@ -255,6 +256,20 @@ difference() {
                 translate([cx - rib_w / 2, -plate_t - rib_y, rib_zb])
                     cube([rib_w, 0.02, rib_h]);
             }
+
+    // 口沿倒圆：前后口的锐边各倒 R1.4，排线抽插时不会被刃口刮出白痕。
+    // 只切"边"，切不到加强筋（筋内面 cx±9.5，这里只到 cx±9.1）也切不到底板（最低 9.1 > 8）。
+    if (fpc_down == 1)
+        for (cx = [-plate_spacing / 2, plate_spacing / 2])
+            for (e = [[rib_y, rib_zf],
+                      [rib_y, rib_zf + rib_h],
+                      [-plate_t - rib_y, rib_zb + rib_h]])
+                hull() {
+                    translate([cx - rib_w / 2 - 0.1, e[0], e[1]])
+                        rotate([0, 90, 0]) cylinder(h = 0.02, r = lip_r, $fn = 24);
+                    translate([cx + rib_w / 2 + 0.1, e[0], e[1]])
+                        rotate([0, 90, 0]) cylinder(h = 0.02, r = lip_r, $fn = 24);
+                }
 }
 }
 
@@ -268,7 +283,8 @@ if (fpc_down == 1 && lid == 1)
     echo("警告：fpc_down 与 lid 不要同时开——顶盖版的两条排线槽是按「排线朝左右两侧」挖的");
 if (fpc_down == 1)
     echo(str("排线朝下版：板转 90°，孔距 ", hd_x, " x ", hd_z, "（横 x 竖），过线斜槽 ",
-             rib_w, " x ", rib_h, "，前口 ", rib_zf, "..", rib_zf + rib_h, "，后口 ", rib_zb, "..", rib_zb + rib_h));
+             rib_w, " x ", rib_h, "，前口 ", rib_zf, "..", rib_zf + rib_h, "，后口 ", rib_zb, "..", rib_zb + rib_h,
+             "，口沿 R", lip_r));
 echo(str("PCB 架空 ", standoff_h, " mm，M2 ", screw_mode == 0 ? "自攻×8" : str("机牙×8 + 六角螺母×8（对边 ", nut_af, "，深 ", nut_h, "）"), "，孔距 ", hole_dx, "x", hole_dy));
 // 打印方向：底板贴床，立板朝上；螺母槽开口朝后（-Y），不需要在腔里塞支撑。
 // 支撑只加在两处：8 个立柱的圆柱下表面、底板中间 1/4-20 螺母槽的顶（≥5mm 跨度）。
