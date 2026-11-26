@@ -2,12 +2,14 @@
 // 单位：mm。默认按 24x25mm IMX219( DC-IMX219-V1 )板、13x21mm 孔距、1.5mm 板厚设计。
 // 摄像头由 4 个 Ø6.5 立柱架空 standoff_h；M2 螺丝从正面穿过 PCB 与立柱，
 // 拧进立板背面的六角螺母（screw_mode=1，默认），螺母槽开在立板后面、PCB 装好后从背面塞入。
-// 这块板所有元件（含 FPC 座）都在正面、背面是空板：排线从板的外侧竖边朝外走，不穿板、不压线。
+// 这块板所有元件（含 FPC 座）都在正面、背面是空板：默认排线从板的外侧竖边朝外走，不穿板、不压线。
+// fpc_down=1 变体：板转 90°，排线座朝底板，排线从立板下方一条 18x3.5 的斜槽穿到背面（Pi 放背面用）。
 // 架空只留 1.0mm：把板抬过立板里的 Ø2.4 长圆孔，让立柱顶面那圈 Ø6.5 环整圈压住板（不会陷进槽里、不会翘）。
 // 通孔是 Ø2.4 水平孔，顶部做了 45° 泪滴，避免 FDM 把孔顶拉塌成椭圆。
 // 打印前务必用卡尺量你手头的板：孔距、孔径、板厚、排线座高度、镜头中心偏移。
 // 基线 = 两个镜头中心距离，不是两块 PCB 边缘距离。
-// 三种形态同一个文件：默认 130x38 独立版本；stack=1 与 Pi 托盘叠装；lid=1 当 Pi 5 盒子顶盖（底板放大到 132x70 + 两条排线槽）。
+// 四种形态同一个文件：默认 130x38 独立版本；stack=1 与 Pi 托盘叠装；lid=1 当 Pi 5 盒子顶盖（底板放大到 132x70 + 两条排线槽）；
+// fpc_down=1 排线朝下 + 立板过线槽（Pi 放在支架后面）。四种形态互斥/可叠加，默认全部关掉。
 
 /* [Baseline] */
 baseline = 80;          // 镜头中心距；推荐 80（近距操作/室内）
@@ -66,11 +68,28 @@ rib_x1 = 62;
 rib_y0 = 8;             // 排线槽 y 8..18：**不能压到前侧 M3 螺钉头**（头 Ø5.5 在 y 1.25..6.75），
 rib_d = 10;             // 留 1.25 间隙，螺钉头才有完整的承力环；y 上沿 18 距盒壁内面 21 还有 3
 
+/* [FPC：排线朝下，穿立板到背面（2026-11-26 追加）] */
+fpc_down = 0;           // 1 = 板转 90°：21 孔距横放、排线座朝底板；立板下方开斜槽把排线引到背面
+rib_w = 18;             // 过线槽宽：15 pin FPC 实际约 15 宽，18 够；再宽会顶到两侧加强筋（筋内面在 cx±9.5）
+rib_h = 3.5;            // 过线槽高（排线 0.3 厚，留足余量好穿）
+rib_zf = 10.5;          // 前口下沿：前口 10.5..14.0，正对板下沿（z=14）的排线座
+rib_zb = 8.0;           // 后口下沿：正好落在底板顶面 z=8，排线出来就贴着底板往后走
+rib_y = 0.25;           // 槽口在前后端面外各多切 0.25，保证切穿（不留薄膜）
+
 $fn = 32;
 
 // lid 与 stack 都要风扇立柱和 4 个 M3 孔，统一用这个开关
 stack_eff = (stack == 1 || lid == 1) ? 1 : 0;
 lid_cy = -11;           // 顶盖中心 Y：相机底板本来就在 y -30..8，中心就在 -11，放大时不挪动相机
+
+// 排线朝下时板转 90°：21 那组孔距横放、13.25 那组竖放（孔位跟着板走，立柱/螺母槽一起转）
+hd_x = (fpc_down == 1) ? hole_dy : hole_dx;
+hd_z = (fpc_down == 1) ? hole_dx : hole_dy;
+slot_ax = (fpc_down == 1) ? 0 : 1;   // 长圆孔的方向：默认沿 X，转板后沿 Z（13.0–13.6 的公差跟着走）
+slot_az = 1 - slot_ax;
+// 转板后孔位横移到 cx±10.5，螺母槽（半径 2.485）会伸到 cx±13，正好顶到侧筋；
+// 所以把 fpc_down 的加强筋压低到 z<=15，让开两个螺母槽（最低的槽下沿在 16.89）也避开过线槽。
+gusset_top = (fpc_down == 1) ? 15 : lens_z;
 
 // 立板中心 = PCB 中心；镜头中心相对 PCB 中心偏移 lens_dx/lens_dz。
 plate_spacing = baseline - 2 * lens_dx;
@@ -89,7 +108,7 @@ module screw_hole(x, z) {
     if (screw_mode == 0) {
         hull() {
             for (o = [-pilot_slot / 2, pilot_slot / 2])
-                translate([x + o, hole_y, z])
+                translate([x + o * slot_ax, hole_y, z + o * slot_az])
                     rotate([90, 0, 0])
                         cylinder(h = standoff_h + pilot_into, d = pilot_d);
         }
@@ -101,7 +120,7 @@ module screw_hole(x, z) {
         // 立板内：Ø2.4 长圆孔（只在立板里开，吃 13.0–13.6 孔距公差），顶部 45° 泪滴
         hull() {
             for (o = [-pilot_slot / 2, pilot_slot / 2])
-                translate([x + o, -plate_t - 1, z])
+                translate([x + o * slot_ax, -plate_t - 1, z + o * slot_az])
                     rotate([-90, 0, 0])
                         cylinder(h = plate_t + 1.05, d = screw_clear_d);
             if (nut_bridge == 1)
@@ -124,14 +143,14 @@ module plate(cx) {
 
             // 四个镜头立柱：把 PCB 抬过立板里的长圆孔，顶面那圈环整圈压住板
             for (sx = [-1, 1], sz = [-1, 1])
-                translate([cx + sx * hole_dx / 2, 0, board_cz + sz * hole_dy / 2])
+                translate([cx + sx * hd_x / 2, 0, board_cz + sz * hd_z / 2])
                     rotate([-90, 0, 0])
                         cylinder(h = standoff_h, d = boss_d);
         }
 
         // 四颗 M2 螺丝孔：孔位就在立柱中心
         for (sx = [-1, 1], sz = [-1, 1])
-            screw_hole(cx + sx * hole_dx / 2, board_cz + sz * hole_dy / 2);
+            screw_hole(cx + sx * hd_x / 2, board_cz + sz * hd_z / 2);
 
     }
 }
@@ -142,7 +161,7 @@ module gusset(cx, side) {
     hull() {
         translate([gx - 2.5, -plate_t, plate_z0]) cube([5, plate_t, 1]);
         translate([gx - 2.5, -plate_t - 14, plate_z0]) cube([5, 1, 1]);
-        translate([gx - 2.5, -plate_t, lens_z]) cube([5, 1, 1]);
+        translate([gx - 2.5, -plate_t, gusset_top]) cube([5, 1, 1]);
     }
 }
 
@@ -224,6 +243,18 @@ difference() {
         for (sx = [-1, 1])
             translate([sx == 1 ? rib_x0 : -rib_x1, rib_y0, -0.1])
                 cube([rib_x1 - rib_x0, rib_d, base_t + 0.2]);
+
+    // 排线朝下版：每块立板下方一条前高后低的斜槽，
+    // 排线从板上排线座朝下走 -> 折进前口(10.5..14) -> 从背面 8..11.5 出来贴底板往后走。
+    // 斜槽顶面是 23° 左右的斜坡，FDM 不用支撑；下沿与底板顶面平齐，不割底板。
+    if (fpc_down == 1)
+        for (cx = [-plate_spacing / 2, plate_spacing / 2])
+            hull() {
+                translate([cx - rib_w / 2, rib_y, rib_zf])
+                    cube([rib_w, 0.02, rib_h]);
+                translate([cx - rib_w / 2, -plate_t - rib_y, rib_zb])
+                    cube([rib_w, 0.02, rib_h]);
+            }
 }
 }
 
@@ -233,6 +264,11 @@ translate([0, 0, stack_eff == 1 ? fan_boss_h : 0]) mount_all();
 echo(str("baseline = ", baseline, " mm, plate spacing = ", plate_spacing, " mm"));
 if (lid == 1)
     echo(str("顶盖版：底板 ", lid_len, " x ", lid_depth, " mm（与盒子外廓一致），排线槽 2 条 ", rib_x1 - rib_x0, " x ", rib_d, "，风扇中心 x=", fan_cx));
+if (fpc_down == 1 && lid == 1)
+    echo("警告：fpc_down 与 lid 不要同时开——顶盖版的两条排线槽是按「排线朝左右两侧」挖的");
+if (fpc_down == 1)
+    echo(str("排线朝下版：板转 90°，孔距 ", hd_x, " x ", hd_z, "（横 x 竖），过线斜槽 ",
+             rib_w, " x ", rib_h, "，前口 ", rib_zf, "..", rib_zf + rib_h, "，后口 ", rib_zb, "..", rib_zb + rib_h));
 echo(str("PCB 架空 ", standoff_h, " mm，M2 ", screw_mode == 0 ? "自攻×8" : str("机牙×8 + 六角螺母×8（对边 ", nut_af, "，深 ", nut_h, "）"), "，孔距 ", hole_dx, "x", hole_dy));
 // 打印方向：底板贴床，立板朝上；螺母槽开口朝后（-Y），不需要在腔里塞支撑。
 // 支撑只加在两处：8 个立柱的圆柱下表面、底板中间 1/4-20 螺母槽的顶（≥5mm 跨度）。
