@@ -13,8 +13,8 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from pi.tools.rig_check import (board_baseline, match_points, summarize,  # noqa: E402
-                                unrotate_right)
+from pi.tools.rig_check import (annotate, board_baseline, match_points,  # noqa: E402
+                                summarize, unrotate_right)
 
 
 def textured(seed: int = 3, w: int = 360, h: int = 240) -> np.ndarray:
@@ -107,6 +107,14 @@ class SummarizeTest(unittest.TestCase):
         info = summarize(flat, flat)
         self.assertEqual(info["verdict"], "too_few_matches", info)
         self.assertEqual(len(match_points(flat, flat)[0]), 0)
+
+    def test_annotate_survives_too_few_matches(self):
+        # 回归：summarize 早退时没有 median_dx/dy，拼图曾在这里 KeyError 崩掉
+        flat = np.full((240, 360, 3), 128, np.uint8)
+        info = summarize(flat, flat)
+        dx, dy = match_points(flat, flat)
+        canvas = annotate(flat, flat, dx, dy, info)
+        self.assertEqual(canvas.shape[0], 240 + 90)
 
     def test_same_image_has_no_disparity(self):
         info = summarize(self.left, self.left.copy())

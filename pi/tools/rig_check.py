@@ -306,12 +306,16 @@ def annotate(left: np.ndarray, right: np.ndarray, dx: np.ndarray, dy: np.ndarray
     canvas[90:, w:] = right
     cv2.putText(canvas, "L", (10, 60), cv2.FONT_HERSHEY_SIMPLEX, 1.2, (0, 255, 0), 2)
     cv2.putText(canvas, "R", (w + 10, 60), cv2.FONT_HERSHEY_SIMPLEX, 1.2, (0, 255, 0), 2)
+    def _fmt(key, spec="%.1f"):
+        v = info.get(key)
+        return "n/a" if v is None else spec % v
+
     txt = "%s  axis=%s  dx=%s  dy=%s  resid=%s  matches=%d" % (
         info["verdict"],
         info.get("baseline_axis", "n/a"),
-        "n/a" if info["median_dx"] is None else "%.1f" % info["median_dx"],
-        "n/a" if info["median_dy"] is None else "%.1f" % info["median_dy"],
-        "n/a" if info.get("epipolar_resid") is None else "%.1f" % info["epipolar_resid"],
+        _fmt("median_dx"),
+        _fmt("median_dy"),
+        _fmt("epipolar_resid"),
         info["matches"],
     )
     cv2.putText(canvas, txt, (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2)
