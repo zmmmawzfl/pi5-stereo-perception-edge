@@ -27,6 +27,8 @@ python -m pi.service --backend picamera2 --no-stream --frames 1 \
 
 第一版就是用顺序 still 比的，得出「R/B 差 16%」这种结论 —— 那是画面内容差出来的，不是模组差。
 
+![自动 AWB 与固定增益的对比](images/awb_compare.png)
+
 ## 实测数据（2026-11-28 00:2x，Pi 本机，640×480）
 
 | 条件 | 匹配点数 | 右/左通道差（B, G, R） | 整幅亮度 左/右 |
