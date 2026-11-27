@@ -9,6 +9,7 @@ from pi.tools.capture_calib import (
     cell_of,
     detect,
     grid_hint,
+    nearest_move,
     quad_of,
     to_gray,
 )
@@ -25,6 +26,32 @@ def draw_board(cols=9, rows=6, square=40, margin=40):
                 x0, y0 = margin + c * square, margin + r * square
                 cv2.rectangle(img, (x0, y0), (x0 + square - 1, y0 + square - 1), (0, 0, 0), -1)
     return img
+
+
+class TestNearestMove(unittest.TestCase):
+    """静止场景反复按快门会存进同一姿态；用角点平均位移挡掉。"""
+
+    def setUp(self):
+        self.quad = np.array([[10.0, 10.0], [90.0, 10.0], [90.0, 70.0], [10.0, 70.0]], np.float32)
+
+    def test_empty_means_inf(self):
+        self.assertEqual(nearest_move(self.quad, []), float("inf"))
+
+    def test_same_pose_is_zero(self):
+        self.assertAlmostEqual(nearest_move(self.quad, [self.quad]), 0.0, places=6)
+
+    def test_shift_is_measured_in_pixels(self):
+        moved = self.quad + np.array([6.0, 8.0], np.float32)   # 每点位移 10 px
+        self.assertAlmostEqual(nearest_move(moved, [self.quad]), 10.0, places=3)
+
+    def test_closest_of_many_wins(self):
+        near = self.quad + np.array([5.0, 0.0], np.float32)    # 每点位移 5 px
+        far = self.quad + np.array([300.0, 0.0], np.float32)
+        self.assertAlmostEqual(nearest_move(self.quad, [far, near]), 5.0, places=3)
+
+    def test_scaled_pose_counts_as_different(self):
+        zoom = self.quad * 2.0   # 同一位置拉近一倍，角点平均位移 70+ px，远大于 20
+        self.assertGreater(nearest_move(zoom, [self.quad]), 20.0)
 
 
 class TestDetect(unittest.TestCase):

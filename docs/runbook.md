@@ -88,6 +88,10 @@ python -m pi.tools.capture_calib --out data/recordings/calib_board \\
     --target 15 --attempts 120 --width 1640 --height 1232
 ```
 
+板要真的动起来：平移、倾斜、前后远近都要有。工具默认 `--min-move 20`，
+与已存任意一帧的棋盘角点平均位移不足 20 px 的帧会被跳过（静止场景反复按快门
+只会存进同一个姿态，标定时等于白拍），打印里会写「和已存帧几乎同一姿态」。
+
 只想要原始素材（不带检测）时仍可用 `pi.tools.record_pairs --frames 150`。
 
 采完先体检，再标定。**体检和标定都要在 x86 主机上跑**：Pi 5 上 `findChessboardCornersSB`

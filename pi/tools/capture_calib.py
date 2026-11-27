@@ -75,6 +75,22 @@ def board_size_px(quad: np.ndarray) -> float:
     return float(np.sqrt(max(area, 1e-9)))
 
 
+def nearest_move(quad: np.ndarray, quads: Sequence[np.ndarray]) -> float:
+    """这一帧的棋盘四角，离已存所有帧最近的那个姿态有多远（角点平均位移，px）。
+
+    没有已存帧时返回 inf。静止场景下反复按快门会存进一堆同一个姿态的帧，
+    标定时它们只能提供同一个方程，等于白拍 —— 用这个距离挡掉。
+    """
+    if not quads:
+        return float("inf")
+    q = np.asarray(quad, np.float64)
+    best = float("inf")
+    for other in quads:
+        d = float(np.mean(np.linalg.norm(q - np.asarray(other, np.float64), axis=1)))
+        best = min(best, d)
+    return best
+
+
 def cell_of(cx: float, cy: float, width: int, height: int) -> tuple[int, int]:
     """棋盘中心落在 3x3 的哪一格，返回 (列, 行)，行 0 = 上。"""
     col = min(max(int(cx / (width / 3.0)), 0), 2)
@@ -106,6 +122,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--fps", type=int, default=15)
     ap.add_argument("--backend", default="auto", choices=["auto", "picamera2", "synthetic"])
     ap.add_argument("--jpeg", action="store_true", help="默认 PNG 无损；加此项存 JPEG")
+    ap.add_argument("--min-move", type=float, default=20.0,
+                    help="与已存任意一帧的棋盘角点平均位移小于这个值（px）就跳过，"
+                         "防止静止场景重复存同一姿态；0 = 不检查，默认 20")
     ap.add_argument("--max-skew-ms", type=float, default=1000.0,
                     help="时间戳差上限，默认 1000（棋盘静止，帧同步不影响标定）；"
                          "要卡同步就传 25")
@@ -129,7 +148,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     cells = [[0] * 3 for _ in range(3)]
     attempts = accepted = 0
     left_miss = right_miss = 0
+    dupes = 0
     sizes: list[float] = []
+    quads: list[np.ndarray] = []
 
     backend.start()
     try:
@@ -153,11 +174,22 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
             inv = 1.0 / args.scale if args.scale else 1.0
             quad = quad_of(cr, pattern) * inv
+            if args.min_move > 0:
+                move = nearest_move(quad, quads)
+                if move < args.min_move:
+                    dupes += 1
+                    print(
+                        f"[{attempts:3d}] 跳过  和已存帧几乎同一姿态"
+                        f"（角点平均只动 {move:.0f} px，要求 ≥ {args.min_move:.0f}）",
+                        flush=True,
+                    )
+                    continue
             size = board_size_px(quad)
             cx, cy = quad.mean(axis=0)
             col, row = cell_of(cx, cy, gl.shape[1], gl.shape[0])
             cells[row][col] += 1
             sizes.append(size)
+            quads.append(quad)
             pub.publish(pair)
             accepted += 1
             print(
@@ -182,6 +214,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print("没有合格帧：确认标定板平整、光照均匀、整块板都在画面里。")
     elif accepted < args.target:
         print(f"只收够 {accepted} 对（目标 {args.target}）。")
+    if dupes >= 5:
+        print(f"      跳过重复姿态 {dupes} 帧 —— 板要动起来：平移、倾斜、前后远近都要有。")
     if right_miss >= 3 and right_miss > 2 * max(left_miss, 1):
         print(f"      右目失败 {right_miss} 次、左目 {left_miss} 次 —— 先查右目对焦/曝光。")
 
@@ -190,6 +224,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         {
             "attempts": attempts,
             "accepted": accepted,
+            "skipped_duplicate": dupes,
+            "min_move_px": args.min_move,
             "target": args.target,
             "pattern": list(pattern),
             "cells": cells,
