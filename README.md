@@ -72,12 +72,12 @@ flowchart LR
 | 单相机出图 | ✅ 实测 | `rpicam-still` 640×480 |
 | 双实例同时采集 | ✅ 实测 | `Picamera2Backend` 连续采集成对 |
 | 时间戳 P 环 | ✅ 实测 | 未控制 52.8 ms → 200 帧后 ~0.56 ms |
-| ZMQ 推流 / 录制 | ⚠️ 代码 + 回环验证 | 实机推流吞吐/热稳定性待测 |
+| ZMQ 推流 / 录制 | ✅ 实测（x86 直连） | 千兆 TCP 943 Mbps；jpeg 300 对、raw 80 对 0 丢；长时间满载/热稳定性未跑 |
 | 刚性固定 / 基线 | 🟡 模型已给 | `hardware/` 有 60/80/100 mm STL；待打印、装配、标定 |
 | 真实标定 | ❌ 待做 | 固定在 Host 端完成，本仓库只采图 |
 | 运动/曝光同步 | ❌ 未测 | 时间戳对齐 ≠ 曝光同步 |
 
-**20 个单元测试通过**：
+**40 个单元测试通过**：
 
 ```bash
 .venv/bin/python -m unittest discover -s tests -t .
@@ -216,7 +216,7 @@ raspberry-pi/
 ├── shared/             # SDP1、配置、统计、合成场景、录制格式
 ├── configs/            # default / pi
 ├── hardware/           # 参数化双目支架 + 60/80/100 mm STL
-├── tests/              # 31 个 Pi 侧 unittest
+├── tests/              # 40 个 Pi 侧 unittest
 └── docs/               # 第一天、接口、联调、相机检查
 ```
 
@@ -255,11 +255,11 @@ raspberry-pi/
 - `cam1` 当前失焦，需要先调镜头；
 - P 环只对齐**时间戳**，不保证曝光起始时刻完全一致；
 - 推流默认 JPEG over ZMQ（可 `raw_bgr8`），不是 H.264/WebRTC；压缩伪影需在 Host 端量化；
-- **供电不足**：当前 10 W 电源，`get_throttled=0x50000`，2026-11-14 满载测试时整机掉电一次；
-  换 27 W（5.1 V/5 A）电源前不要做长时间满载测试；
+- **供电（2026-11-26 已解决）**：27 W 官方电源已上，`vcgencmd get_throttled` = `0x0`、开机 `Undervoltage detected` 0 次；历史：10 W 电源时长期 `0x50000`，2026-11-14 满载测试整机掉电一次（当时 10 W 电源不建议长时间满载，27 W 已无此限制）。
 - **相机探测失败（2026-11-15）**：掉电重启后两路 IMX219 都报
   `imx219 10-0010: Error reading reg 0x0000: -121` / `probe with driver imx219 failed`，
   `rpicam-hello --list-cameras` 显示 No cameras available → 先重插 CSI 排线、再换 27 W 电源重启排查；
+  **2026-11-27 复核：两路 CSI 排线现在是拔下的（`No cameras available!`），插回即可；欠压问题已随 27 W 电源解决。**
 - 千兆吞吐已测（943 Mbps），但 raw_bgr8 的采集侧拷贝仍是瓶颈；长时间满载/散热降频未测。
 
 **路线图**
