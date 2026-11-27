@@ -9,7 +9,9 @@ import numpy as np
 
 from pi.tools.capture_calib import (
     board_size_px,
+    board_width_px,
     cell_of,
+    corner_cells,
     detect,
     grid_hint,
     load_recorded,
@@ -108,6 +110,14 @@ class TestDiversity(unittest.TestCase):
         hint = next_hint(cells, 300)
         self.assertIn("右边那一列还空着 3 格", hint)
 
+    def test_next_hint_asks_to_move_closer_first(self):
+        cells = [[1, 1, 1], [1, 1, 1], [1, 1, 0]]
+        hint = next_hint(cells, 300, last_fill=0.18, min_fill=0.35)
+        self.assertIn("拿近", hint)
+        self.assertIn("18%", hint)
+        # 已经够大就不再提距离
+        self.assertNotIn("拿近", next_hint(cells, 300, last_fill=0.5, min_fill=0.35))
+
 
 class TestResume(unittest.TestCase):
     """--resume 要从已有目录恢复姿态，否则会重复存同一格。"""
@@ -128,23 +138,37 @@ class TestResume(unittest.TestCase):
 
     def test_detects_poses_from_saved_frames(self):
         self._write_frame(draw_board())
-        quads, notes = load_recorded(str(self.root), (9, 6), 0.5)
+        corners, quads, notes = load_recorded(str(self.root), (9, 6), 0.5)
         self.assertEqual(len(quads), 1)
         self.assertEqual(quads[0].shape, (4, 2))
+        self.assertEqual(len(corners), 1)
+        self.assertEqual(corners[0].shape, (54, 2))
         self.assertTrue(any("恢复 1" in n for n in notes))
 
-    def test_uses_cached_quads_when_available(self):
+    def test_uses_cached_corners_when_available(self):
+        self._write_frame(draw_board())
+        img = cv2.imread(str(self.root / "frames/000000_left.png"), cv2.IMREAD_GRAYSCALE)
+        pts = detect(to_gray(img), (9, 6)).reshape(-1, 2).tolist()
+        (self.root / "capture.json").write_text(
+            json.dumps({"corners": [pts]}), encoding="utf-8")
+        corners, quads, notes = load_recorded(str(self.root), (9, 6), 0.5)
+        self.assertEqual(len(corners), 1)
+        self.assertEqual(len(quads), 1)
+        self.assertTrue(any("含全部角点" in n for n in notes))
+
+    def test_cached_quads_only_is_graceful(self):
         self._write_frame(draw_board())
         cached = quad().reshape(1, 4, 2).tolist()
         (self.root / "capture.json").write_text(
             json.dumps({"quads": cached}), encoding="utf-8")
-        quads, notes = load_recorded(str(self.root), (9, 6), 0.5)
+        corners, quads, notes = load_recorded(str(self.root), (9, 6), 0.5)
+        self.assertEqual(corners, [])
         self.assertEqual(len(quads), 1)
-        self.assertTrue(any("capture.json" in n for n in notes))
+        self.assertTrue(any("只有四角" in n for n in notes))
 
     def test_empty_dir_is_not_an_error(self):
-        quads, notes = load_recorded(str(self.root), (9, 6), 0.5)
-        self.assertEqual(quads, [])
+        corners, quads, notes = load_recorded(str(self.root), (9, 6), 0.5)
+        self.assertEqual((corners, quads), ([], []))
         self.assertTrue(notes)
 
 
@@ -166,6 +190,20 @@ class TestDetect(unittest.TestCase):
         self.assertEqual(quad.shape, (4, 2))
         # 9x6 内角点 -> 内角点围成的外框 8x5 格 = 320x200 px
         self.assertAlmostEqual(board_size_px(quad), np.sqrt(320.0 * 200.0), delta=8.0)
+
+
+class TestCornerCoverage(unittest.TestCase):
+    def test_board_width_uses_long_edges(self):
+        q = np.array([[0, 0], [320, 0], [320, 200], [0, 200]], float)
+        self.assertAlmostEqual(board_width_px(q), 320.0)
+
+    def test_corner_cells_reach_edges(self):
+        # 板很大、一个角伸进画面右下：按角点要算到右下格
+        corners = np.array([[150, 120], [299, 239], [280, 20], [20, 20]], float)
+        cells = corner_cells(corners, 300, 240)
+        self.assertIn((2, 2), cells)
+        self.assertIn((0, 0), cells)
+        self.assertIn((1, 1), cells)
 
 
 class TestCells(unittest.TestCase):
