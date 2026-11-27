@@ -69,10 +69,15 @@ python -m pc.receive.record_pairs --endpoint tcp://<PI_IP>:5555 \
 先花 30 秒确认两只模组没装反（v4 支架的孔位对称，模组可以 0°/180° 两种装法）：
 
 ```bash
+# 没有棋盘格就 --board none；有的话顺手反推基线长度（应 80 mm ±25%）
 python -m pi.tools.rig_check --out runs/rig_check   # 判据与判读见 docs/rig_check.md
 ```
 
-结论是 `baseline_along_x` 再往下走；出现 `flipped_180` 就把其中一只模组原地转 180° 重装。
+- `baseline_along_x`：装对了，往下走。
+- `flipped_180`：其中一只模组原地转 180° 重装（两只排线座要朝同一侧）。
+- `baseline_along_y`：两只彼此是对的，只是整机侧躺着 —— 立起来再测，不用拆。
+- `tilted`：俯仰/滚转不一致，查四角有没有拧到底。
+- `too_few_matches`：换有纹理、0.8–1.5 m 的场景重测。
 
 把棋盘格放在 0.35–0.8 m，缓慢平移/倾斜，覆盖画面四角和不同距离。**推荐用采集工具而不是裸录**：
 它只在两只眼都检出完整 9x6 棋盘时才落盘，并实时提示 3x3 网格里还缺哪个方位
