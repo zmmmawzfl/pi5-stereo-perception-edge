@@ -85,12 +85,18 @@ python -m pi.tools.rig_check --out runs/rig_check   # 判据与判读见 docs/ri
 
 ```bash
 python -m pi.tools.capture_calib --out data/recordings/calib_board \\
-    --target 15 --attempts 120 --width 1640 --height 1232
+    --target 20 --attempts 600 --width 1640 --height 1232
 ```
 
-板要真的动起来：平移、倾斜、前后远近都要有。工具默认 `--min-move 20`，
+**开跑之后就要一直挪板**：平移换格子、前后换大小、倾斜换角度。工具每 `--interval 0.4` 秒
+才取一帧，就是留给你挪板的；连续跳过 5 次会打印「下一步往哪挪、更近还是更远」。
+
+判重第一层是 `--min-move 20`，
 与已存任意一帧的棋盘角点平均位移不足 20 px 的帧会被跳过（静止场景反复按快门
 只会存进同一个姿态，标定时等于白拍），打印里会写「和已存帧几乎同一姿态」。
+第二层是「同一格 + 同一距离 + 同一倾角」（尺寸差 <12%、朝向差 <8°）；
+另外 `--min-cells 6` 会在收够对数但覆盖格子不够时继续拍，收工后覆盖不足会直接说
+「这批图不能用来标定」。
 
 只想要原始素材（不带检测）时仍可用 `pi.tools.record_pairs --frames 150`。
 

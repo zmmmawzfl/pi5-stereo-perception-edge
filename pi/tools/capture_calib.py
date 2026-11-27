@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import time
 from typing import Optional, Sequence
 
 import cv2
@@ -91,6 +92,50 @@ def nearest_move(quad: np.ndarray, quads: Sequence[np.ndarray]) -> float:
     return best
 
 
+def pose_signature(quad: np.ndarray) -> tuple[float, float, float, float]:
+    """(中心 x, 中心 y, 边长 px, 朝向角度 0..180)。
+
+    朝向用最外圈「上边」的方向算：板绕光轴转多少度，这个角就转多少度。
+    """
+    q = np.asarray(quad, np.float64)
+    edge = q[1] - q[0]
+    angle = float(np.degrees(np.arctan2(edge[1], edge[0])) % 180.0)
+    center = q.mean(axis=0)
+    return float(center[0]), float(center[1]), board_size_px(q), angle
+
+
+def redundant(quad: np.ndarray, quads: Sequence[np.ndarray],
+              width: int, height: int, size_tol: float = 0.12,
+              angle_tol: float = 8.0) -> Optional[str]:
+    """同一格 + 同一距离 + 同一倾角 = 白拍一张。返回判重的理由，不重复返回 None。"""
+    cx, cy, size, ang = pose_signature(quad)
+    col, row = cell_of(cx, cy, width, height)
+    for other in quads:
+        ocx, ocy, osize, oang = pose_signature(other)
+        if cell_of(ocx, ocy, width, height) != (col, row):
+            continue
+        if abs(size - osize) / max(osize, 1e-9) > size_tol:
+            continue
+        dang = abs(ang - oang) % 180.0
+        if min(dang, 180.0 - dang) > angle_tol:
+            continue
+        return f"同一格（{CELL_NAMES[row][col]}）、距离和倾角都没变"
+    return None
+
+
+def next_hint(cells: Sequence[Sequence[int]], last_size: Optional[float]) -> str:
+    """告诉人下一步把板往哪挪：优先空着的格子，其次换距离。"""
+    empty = [(r, c) for r in range(3) for c in range(3) if cells[r][c] == 0]
+    if not empty:
+        if last_size is None:
+            return "9 格都有，可以收工"
+        return "9 格都有；再补两张更近/更远的换尺度"
+    r, c = empty[0]
+    where = CELL_NAMES[r][c]
+    far = "更远一点" if (last_size or 0) > 400 else "更近一点"
+    return f"下一步：把板挪到画面{where}，同时{far}（板要平移+倾斜+换距离）"
+
+
 def cell_of(cx: float, cy: float, width: int, height: int) -> tuple[int, int]:
     """棋盘中心落在 3x3 的哪一格，返回 (列, 行)，行 0 = 上。"""
     col = min(max(int(cx / (width / 3.0)), 0), 2)
@@ -114,7 +159,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap = argparse.ArgumentParser(description="采集标定板帧对（当拍当验）")
     ap.add_argument("--out", required=True, help="录制目录")
     ap.add_argument("--target", type=int, default=15, help="合格帧对数目标，默认 15")
-    ap.add_argument("--attempts", type=int, default=120, help="最多拍多少次，默认 120")
+    ap.add_argument("--attempts", type=int, default=600,
+                    help="最多拍多少次，默认 600（配合 --interval 0.4 约 4 分钟）")
+    ap.add_argument("--interval", type=float, default=0.4,
+                    help="每次尝试之间至少隔多少秒，默认 0.4：给人留出挪板的时间；0 = 不限速")
     ap.add_argument("--pattern", default="9x6", help="内角点，默认 9x6")
     ap.add_argument("--scale", type=float, default=0.5, help="检测降采样比例，默认 0.5")
     ap.add_argument("--width", type=int, default=1640, help="采集宽度，默认 1640")
@@ -122,6 +170,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--fps", type=int, default=15)
     ap.add_argument("--backend", default="auto", choices=["auto", "picamera2", "synthetic"])
     ap.add_argument("--jpeg", action="store_true", help="默认 PNG 无损；加此项存 JPEG")
+    ap.add_argument("--min-cells", type=int, default=6,
+                    help="至少要有几格被覆盖才收工，默认 6（9 = 全铺满）；"
+                         "收够 --target 对但格子不够时会继续拍")
     ap.add_argument("--min-move", type=float, default=20.0,
                     help="与已存任意一帧的棋盘角点平均位移小于这个值（px）就跳过，"
                          "防止静止场景重复存同一姿态；0 = 不检查，默认 20")
@@ -145,6 +196,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     )
     backend = build_backend(cfg)
     pub = FilePublisher(args.out, image_format="jpg" if args.jpeg else "png")
+    sleep = time.sleep
     cells = [[0] * 3 for _ in range(3)]
     attempts = accepted = 0
     left_miss = right_miss = 0
@@ -152,9 +204,18 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     sizes: list[float] = []
     quads: list[np.ndarray] = []
 
+    print(f"目标 {args.target} 对；每 {args.interval:.1f}s 取一帧，最多 {args.attempts} 次。", flush=True)
+    print("      开始后请一直移动标定板：平移换格子、前后换大小、倾斜换角度；", flush=True)
+    print("      板站着不动只会被当成重复姿态跳过（不会存）。", flush=True)
     backend.start()
+    stall = 0
     try:
-        while accepted < args.target and attempts < args.attempts:
+        while attempts < args.attempts:
+            filled_now = sum(1 for r in range(3) for c in range(3) if cells[r][c] > 0)
+            if accepted >= args.target and filled_now >= args.min_cells:
+                break
+            if args.interval > 0:
+                sleep(args.interval)
             pair = backend.read()
             attempts += 1
             gl = to_gray(pair.left)
@@ -170,20 +231,28 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     why.append("右目未检出")
                     right_miss += 1
                 print(f"[{attempts:3d}] 跳过  {' / '.join(why)}", flush=True)
+                stall += 1
+                if stall % 5 == 0:
+                    print("      " + next_hint(cells, sizes[-1] if sizes else None), flush=True)
                 continue
 
             inv = 1.0 / args.scale if args.scale else 1.0
             quad = quad_of(cr, pattern) * inv
+            why_dup = None
             if args.min_move > 0:
                 move = nearest_move(quad, quads)
                 if move < args.min_move:
-                    dupes += 1
-                    print(
-                        f"[{attempts:3d}] 跳过  和已存帧几乎同一姿态"
-                        f"（角点平均只动 {move:.0f} px，要求 ≥ {args.min_move:.0f}）",
-                        flush=True,
-                    )
-                    continue
+                    why_dup = f"和已存帧几乎同一姿态（角点平均只动 {move:.0f} px，要求 ≥ {args.min_move:.0f}）"
+            if why_dup is None:
+                why_dup = redundant(quad, quads, gl.shape[1], gl.shape[0])
+            if why_dup is not None:
+                dupes += 1
+                stall += 1
+                print(f"[{attempts:3d}] 跳过  {why_dup}", flush=True)
+                if stall % 5 == 0:
+                    print("      " + next_hint(cells, sizes[-1] if sizes else None), flush=True)
+                continue
+            stall = 0
             size = board_size_px(quad)
             cx, cy = quad.mean(axis=0)
             col, row = cell_of(cx, cy, gl.shape[1], gl.shape[0])
@@ -200,6 +269,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             if accepted % 3 == 0:
                 print_grid(cells)
                 print("      " + grid_hint(cells), flush=True)
+                print("      " + next_hint(cells, size), flush=True)
     finally:
         backend.close()
         pub.close()
@@ -210,12 +280,21 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if sizes:
         span = max(sizes) / max(min(sizes), 1e-9)
         print(f"      棋盘尺寸 {min(sizes):.0f}..{max(sizes):.0f} px（跨度 {span:.2f}x）")
+    filled = sum(1 for r in range(3) for c in range(3) if cells[r][c] > 0)
     if accepted == 0:
         print("没有合格帧：确认标定板平整、光照均匀、整块板都在画面里。")
     elif accepted < args.target:
         print(f"只收够 {accepted} 对（目标 {args.target}）。")
+    elif filled >= args.min_cells:
+        print(f"      收工：{accepted} 对、覆盖 {filled}/9 格、尺寸 {min(sizes):.0f}..{max(sizes):.0f} px。")
+        print(f"      下一步（在 PC 上）：python -m tools.check_calib --root {args.out}")
     if dupes >= 5:
         print(f"      跳过重复姿态 {dupes} 帧 —— 板要动起来：平移、倾斜、前后远近都要有。")
+    if 0 < accepted and filled < args.min_cells:
+        print("")
+        print(f"      ⚠ 只覆盖 {filled}/9 格（要求 ≥ {args.min_cells}），这批图不能用来标定。")
+        print(f"      ⚠ 板几乎没动过：删掉 {args.out} 重拍，移动幅度要大到棋盘能换格子。")
+        print("      ⚠ 重拍时别用手拿着板不动等它自己跑完 —— 每次按空格/等提示再挪。")
     if right_miss >= 3 and right_miss > 2 * max(left_miss, 1):
         print(f"      右目失败 {right_miss} 次、左目 {left_miss} 次 —— 先查右目对焦/曝光。")
 
@@ -226,6 +305,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             "accepted": accepted,
             "skipped_duplicate": dupes,
             "min_move_px": args.min_move,
+            "interval_s": args.interval,
+            "cells_filled": filled,
+            "min_cells": args.min_cells,
+            "usable": bool(accepted >= min(args.target, 15) and filled >= args.min_cells),
             "target": args.target,
             "pattern": list(pattern),
             "cells": cells,

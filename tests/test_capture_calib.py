@@ -10,9 +10,21 @@ from pi.tools.capture_calib import (
     detect,
     grid_hint,
     nearest_move,
+    next_hint,
+    pose_signature,
     quad_of,
+    redundant,
     to_gray,
 )
+
+
+def quad(center=(820.0, 616.0), size=300.0, angle_deg=0.0):
+    """一个轴对齐/旋转过的正方形四角，顺序同 quad_of（上左、上右、下右、下左）。"""
+    half = size / 2.0
+    base = np.array([[-half, -half], [half, -half], [half, half], [-half, half]], np.float64)
+    t = np.radians(angle_deg)
+    rot = np.array([[np.cos(t), -np.sin(t)], [np.sin(t), np.cos(t)]], np.float64)
+    return base @ rot.T + np.asarray(center, np.float64)
 
 
 def draw_board(cols=9, rows=6, square=40, margin=40):
@@ -52,6 +64,40 @@ class TestNearestMove(unittest.TestCase):
     def test_scaled_pose_counts_as_different(self):
         zoom = self.quad * 2.0   # 同一位置拉近一倍，角点平均位移 70+ px，远大于 20
         self.assertGreater(nearest_move(zoom, [self.quad]), 20.0)
+
+
+class TestDiversity(unittest.TestCase):
+    """「同一格 + 同一距离 + 同一倾角」要被判重，否则板不动也能收满。"""
+
+    W, H = 1640, 1232
+
+    def test_same_pose_is_redundant(self):
+        q = quad()
+        self.assertIsNotNone(redundant(q, [q], self.W, self.H))
+
+    def test_small_size_change_is_still_redundant(self):
+        self.assertIsNotNone(redundant(quad(size=310), [quad(size=300)], self.W, self.H))
+
+    def test_pitch_change_passes(self):
+        self.assertIsNone(redundant(quad(angle_deg=20), [quad()], self.W, self.H))
+
+    def test_distance_change_passes(self):
+        self.assertIsNone(redundant(quad(size=420), [quad(size=300)], self.W, self.H))
+
+    def test_other_cell_passes(self):
+        self.assertIsNone(redundant(quad(center=(300, 300)), [quad()], self.W, self.H))
+
+    def test_pose_signature_angle(self):
+        _, _, size, ang = pose_signature(quad(size=200, angle_deg=0))
+        self.assertAlmostEqual(size, 200.0, places=3)
+        self.assertAlmostEqual(ang, 0.0, places=3)
+        self.assertAlmostEqual(pose_signature(quad(angle_deg=90))[3], 90.0, places=3)
+
+    def test_next_hint_points_at_empty_cell(self):
+        cells = [[0, 0, 0], [0, 1, 0], [0, 0, 0]]
+        self.assertIn("左上", next_hint(cells, 300))
+        full = [[1] * 3 for _ in range(3)]
+        self.assertIn("9 格都有", next_hint(full, 300))
 
 
 class TestDetect(unittest.TestCase):
