@@ -24,6 +24,8 @@ class CameraConfig:
     buffer_count: int = 3
     # "auto" 时按平台自动选：有 Picamera2 用真实相机，否则合成
     backend: str = "auto"
+    # None = 后端自己按 0.75 帧长算；标定这类静态场景可以放大到 1000 ms
+    max_skew_ms: Optional[float] = None
     left_index: int = 0
     right_index: int = 1
 

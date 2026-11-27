@@ -66,6 +66,14 @@ python -m pc.receive.record_pairs --endpoint tcp://<PI_IP>:5555 \
 
 ### 2a. 采棋盘格（Pi，当拍当验）
 
+先花 30 秒确认两只模组没装反（v4 支架的孔位对称，模组可以 0°/180° 两种装法）：
+
+```bash
+python -m pi.tools.rig_check --out runs/rig_check   # 判据与判读见 docs/rig_check.md
+```
+
+结论是 `baseline_along_x` 再往下走；出现 `flipped_180` 就把其中一只模组原地转 180° 重装。
+
 把棋盘格放在 0.35–0.8 m，缓慢平移/倾斜，覆盖画面四角和不同距离。**推荐用采集工具而不是裸录**：
 它只在两只眼都检出完整 9x6 棋盘时才落盘，并实时提示 3x3 网格里还缺哪个方位
 （裸录 150 对、到 PC 上一标定才发现只有 9 对能用，是很常见的返工）。

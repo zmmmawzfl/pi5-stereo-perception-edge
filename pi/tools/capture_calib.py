@@ -106,6 +106,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--fps", type=int, default=15)
     ap.add_argument("--backend", default="auto", choices=["auto", "picamera2", "synthetic"])
     ap.add_argument("--jpeg", action="store_true", help="默认 PNG 无损；加此项存 JPEG")
+    ap.add_argument("--max-skew-ms", type=float, default=1000.0,
+                    help="时间戳差上限，默认 1000（棋盘静止，帧同步不影响标定）；"
+                         "要卡同步就传 25")
     args = ap.parse_args(argv)
 
     cols, rows = (int(x) for x in args.pattern.lower().split("x"))
@@ -118,6 +121,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             "camera.fps": args.fps,
             "camera.width": args.width,
             "camera.height": args.height,
+            "camera.max_skew_ms": args.max_skew_ms,
         },
     )
     backend = build_backend(cfg)
