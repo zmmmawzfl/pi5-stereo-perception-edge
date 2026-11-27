@@ -6,6 +6,10 @@ pc.calib.calibrate 会**静默跳过**检不出角点的帧。这个工具在 Pi
 
     python -m pi.tools.capture_calib --out data/recordings/calib_board --target 15
 
+只补拍缺的格子（不会动已存的帧，编号接着往下排）：
+
+    python -m pi.tools.capture_calib --out data/recordings/calib_board --resume
+
 先空跑看流程（合成后端没有棋盘，会被全部跳过）：
 
     python -m pi.tools.capture_calib --out /tmp/calib --backend synthetic --attempts 3
@@ -17,17 +21,18 @@ pc.calib.calibrate 会**静默跳过**检不出角点的帧。这个工具在 Pi
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 import time
+from pathlib import Path
 from typing import Optional, Sequence
 
 import cv2
 import numpy as np
 
 from pi.capture.factory import build_backend
-from pi.stream.publisher import FilePublisher
 from shared.config import load_config
-from shared.recording import write_json
+from shared.recording import PairRecorder, write_json
 
 CLASSIC_FLAGS = (
     cv2.CALIB_CB_ADAPTIVE_THRESH
@@ -133,7 +138,12 @@ def next_hint(cells: Sequence[Sequence[int]], last_size: Optional[float]) -> str
     r, c = empty[0]
     where = CELL_NAMES[r][c]
     far = "更远一点" if (last_size or 0) > 400 else "更近一点"
-    return f"下一步：把板挪到画面{where}，同时{far}（板要平移+倾斜+换距离）"
+    hint = f"下一步：把板挪到画面{where}，同时{far}（板要平移+倾斜+换距离）"
+    col_empty = [sum(1 for rr in range(3) if cells[rr][cc] == 0) for cc in range(3)]
+    best = int(np.argmax(col_empty))
+    if col_empty[best] >= 2:
+        hint += f"\n      {('左','中','右')[best]}边那一列还空着 {col_empty[best]} 格，先把板整体挪过去"
+    return hint
 
 
 def cell_of(cx: float, cy: float, width: int, height: int) -> tuple[int, int]:
@@ -155,6 +165,60 @@ def print_grid(cells: Sequence[Sequence[int]]) -> None:
         print("      " + "".join(("●" if cells[r][c] else "·") + "  " for c in range(3)))
 
 
+def load_recorded(root: str, pattern: tuple[int, int],
+                  scale: float) -> tuple[list[np.ndarray], list[str]]:
+    """读已有录制目录，恢复每个已存姿态的棋盘四角（--resume 用）。
+
+    优先用上次写进 capture.json 的 quads（不用重新检测）；没有就逐张读左图重检，
+    1640x1232 降采样后约 0.1-0.3 s 一张。返回 (quads, 给人看的说明)。
+    """
+    notes: list[str] = []
+    index = Path(root) / "pairs.jsonl"
+    if not index.exists():
+        return [], ["这个目录里没有 pairs.jsonl，按新 dir 处理"]
+
+    rows: list[dict] = []
+    for line in index.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            rows.append(json.loads(line))
+        except json.JSONDecodeError:
+            continue
+
+    cached = None
+    meta = Path(root) / "capture.json"
+    if meta.exists():
+        try:
+            cached = json.loads(meta.read_text(encoding="utf-8")).get("quads")
+        except (OSError, json.JSONDecodeError):
+            cached = None
+    if isinstance(cached, list) and len(cached) == len(rows):
+        quads = [np.asarray(q, np.float32).reshape(4, 2) for q in cached]
+        notes.append(f"从 capture.json 恢复 {len(quads)} 个已存姿态")
+        return quads, notes
+
+    quads = []
+    missing = 0
+    inv = 1.0 / scale if scale else 1.0
+    for rec in rows:
+        rel = rec.get("left")
+        img = cv2.imread(str(Path(root) / rel), cv2.IMREAD_GRAYSCALE) if rel else None
+        if img is None:
+            missing += 1
+            continue
+        corners = detect(downscale(img, scale), pattern)
+        if corners is None:
+            missing += 1
+            continue
+        quads.append(quad_of(corners, pattern) * inv)
+    notes.append(f"从已有 {len(rows)} 对里恢复 {len(quads)} 个姿态")
+    if missing:
+        notes.append(f"{missing} 张读不出角点（缺文件或板出画），续拍时可能重复存同一姿态")
+    return quads, notes
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     ap = argparse.ArgumentParser(description="采集标定板帧对（当拍当验）")
     ap.add_argument("--out", required=True, help="录制目录")
@@ -170,9 +234,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--fps", type=int, default=15)
     ap.add_argument("--backend", default="auto", choices=["auto", "picamera2", "synthetic"])
     ap.add_argument("--jpeg", action="store_true", help="默认 PNG 无损；加此项存 JPEG")
-    ap.add_argument("--min-cells", type=int, default=6,
-                    help="至少要有几格被覆盖才收工，默认 6（9 = 全铺满）；"
-                         "收够 --target 对但格子不够时会继续拍")
+    ap.add_argument("--min-cells", type=int, default=8,
+                    help="至少要有几格被覆盖才收工，默认 8（和 PC 端 tools.check_calib 的"
+                         " 8/9 要求对齐，9 = 全铺满）；收够 --target 对但格子不够时会继续拍")
+    ap.add_argument("--resume", action="store_true",
+                    help="接着已有目录继续拍（只补缺的格子，不清空已存的帧）")
     ap.add_argument("--min-move", type=float, default=20.0,
                     help="与已存任意一帧的棋盘角点平均位移小于这个值（px）就跳过，"
                          "防止静止场景重复存同一姿态；0 = 不检查，默认 20")
@@ -195,7 +261,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         },
     )
     backend = build_backend(cfg)
-    pub = FilePublisher(args.out, image_format="jpg" if args.jpeg else "png")
+    image_format = "jpg" if args.jpeg else "png"
+    recorder = PairRecorder(args.out, image_format=image_format)
     sleep = time.sleep
     cells = [[0] * 3 for _ in range(3)]
     attempts = accepted = 0
@@ -204,7 +271,26 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     sizes: list[float] = []
     quads: list[np.ndarray] = []
 
-    print(f"目标 {args.target} 对；每 {args.interval:.1f}s 取一帧，最多 {args.attempts} 次。", flush=True)
+    if args.resume:
+        quads, notes = load_recorded(args.out, pattern, args.scale)
+        for note in notes:
+            print("      " + note, flush=True)
+        for quad in quads:
+            cx, cy = quad.mean(axis=0)
+            col, row = cell_of(cx, cy, args.width, args.height)
+            cells[row][col] += 1
+            sizes.append(board_size_px(quad))
+        accepted = len(quads)
+        filled_now = sum(1 for r in range(3) for c in range(3) if cells[r][c] > 0)
+        print(f"      续拍：已有 {accepted} 对、覆盖 {filled_now}/9 格；"
+              f"还差 {max(args.target - accepted, 0)} 对、"
+              f"{max(args.min_cells - filled_now, 0)} 格", flush=True)
+        if accepted:
+            print_grid(cells)
+            print("      " + next_hint(cells, sizes[-1] if sizes else None), flush=True)
+
+    print(f"目标 {args.target} 对 / 至少 {args.min_cells} 格；每 {args.interval:.1f}s 取一帧，"
+          f"最多 {args.attempts} 次。", flush=True)
     print("      开始后请一直移动标定板：平移换格子、前后换大小、倾斜换角度；", flush=True)
     print("      板站着不动只会被当成重复姿态跳过（不会存）。", flush=True)
     backend.start()
@@ -237,7 +323,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 continue
 
             inv = 1.0 / args.scale if args.scale else 1.0
-            quad = quad_of(cr, pattern) * inv
+            # 姿态一律按**左目**算：右目被基线平移了几百像素（视差），拿它定格子会让
+            # 「板在画面右侧」被判成中间、左侧的点被判成右边，提示就指错方向了。
+            quad = quad_of(cl, pattern) * inv
             why_dup = None
             if args.min_move > 0:
                 move = nearest_move(quad, quads)
@@ -259,20 +347,26 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             cells[row][col] += 1
             sizes.append(size)
             quads.append(quad)
-            pub.publish(pair)
+            recorder.add(pair.left, pair.right, pair.ts_left_ns, pair.ts_right_ns,
+                         pair.pair_id, seq=accepted)
             accepted += 1
             print(
                 f"[{attempts:3d}] 存   左{len(cl)} 右{len(cr)}  {size:5.0f}px  "
                 f"{CELL_NAMES[row][col]}   已存 {accepted}/{args.target}",
                 flush=True,
             )
+            filled_after = sum(1 for rr in range(3) for cc in range(3) if cells[rr][cc] > 0)
+            if accepted >= args.target and filled_after >= args.min_cells:
+                print("      收满：对数与格子都够了，停。", flush=True)
+                print_grid(cells)
+                break
             if accepted % 3 == 0:
                 print_grid(cells)
                 print("      " + grid_hint(cells), flush=True)
                 print("      " + next_hint(cells, size), flush=True)
     finally:
         backend.close()
-        pub.close()
+        recorder.close()
 
     print("")
     print_grid(cells)
@@ -292,9 +386,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print(f"      跳过重复姿态 {dupes} 帧 —— 板要动起来：平移、倾斜、前后远近都要有。")
     if 0 < accepted and filled < args.min_cells:
         print("")
-        print(f"      ⚠ 只覆盖 {filled}/9 格（要求 ≥ {args.min_cells}），这批图不能用来标定。")
-        print(f"      ⚠ 板几乎没动过：删掉 {args.out} 重拍，移动幅度要大到棋盘能换格子。")
-        print("      ⚠ 重拍时别用手拿着板不动等它自己跑完 —— 每次按空格/等提示再挪。")
+        print(f"      ⚠ 只覆盖 {filled}/9 格（要求 ≥ {args.min_cells}），这批图还不够标定。")
+        print(f"      ⚠ 别删：直接补拍缺的格子 —— python -m pi.tools.capture_calib "
+              f"--out {args.out} --resume")
+        print("      ⚠ 移动幅度要大到棋盘能从一个格子挪到另一个格子；同一格里换距离/倾角也算新姿态。")
     if right_miss >= 3 and right_miss > 2 * max(left_miss, 1):
         print(f"      右目失败 {right_miss} 次、左目 {left_miss} 次 —— 先查右目对焦/曝光。")
 
@@ -306,6 +401,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             "skipped_duplicate": dupes,
             "min_move_px": args.min_move,
             "interval_s": args.interval,
+            "resumed": bool(args.resume),
             "cells_filled": filled,
             "min_cells": args.min_cells,
             "usable": bool(accepted >= min(args.target, 15) and filled >= args.min_cells),
@@ -318,8 +414,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             },
             "left_miss": left_miss,
             "right_miss": right_miss,
-            "format": "jpg" if args.jpeg else "png",
+            "format": image_format,
             "image_size": [args.width, args.height],
+            "quads": [[[round(float(x), 1), round(float(y), 1)] for x, y in np.asarray(q)]
+                      for q in quads],
         },
     )
     print(f"完成：{accepted} 对 -> {args.out}")

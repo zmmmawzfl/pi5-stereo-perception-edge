@@ -95,8 +95,16 @@ python -m pi.tools.capture_calib --out data/recordings/calib_board \\
 与已存任意一帧的棋盘角点平均位移不足 20 px 的帧会被跳过（静止场景反复按快门
 只会存进同一个姿态，标定时等于白拍），打印里会写「和已存帧几乎同一姿态」。
 第二层是「同一格 + 同一距离 + 同一倾角」（尺寸差 <12%、朝向差 <8°）；
-另外 `--min-cells 6` 会在收够对数但覆盖格子不够时继续拍，收工后覆盖不足会直接说
-「这批图不能用来标定」。
+另外 `--min-cells 8`（默认，对齐 PC 端体检的 8/9 要求）会在收够对数但覆盖格子不够时继续拍。
+
+覆盖不够**别删**，补拍缺的格子就行：
+
+```bash
+python -m pi.tools.capture_calib --out data/recordings/calib_board --resume
+```
+
+`--resume` 先恢复上次已存的姿态（`capture.json` 的 `quads`，没有就逐张重检左图），
+打印「已有 N 对、覆盖 M/9」，再只补缺的那几格；帧编号接着往下排，不会覆盖旧的。
 
 只想要原始素材（不带检测）时仍可用 `pi.tools.record_pairs --frames 150`。
 
