@@ -13,7 +13,7 @@
 from __future__ import annotations
 
 import time
-from typing import Any, Optional
+from typing import Any, Optional, Sequence
 
 import numpy as np
 
@@ -38,6 +38,7 @@ class Picamera2Backend:
         left_index: int = 0,
         right_index: int = 1,
         max_skew_ms: Optional[float] = None,
+        awb_gains: Optional[Sequence[float]] = None,
         retries: int = 10,
         warmup_frames: int = 8,
     ) -> None:
@@ -48,6 +49,8 @@ class Picamera2Backend:
         self.left_index = left_index
         self.right_index = right_index
         self.max_skew_ms = max_skew_ms if max_skew_ms is not None else 0.75 * 1000.0 / fps
+        # 两路给同一组 ColourGains：AWB 只跟自己画面的内容走，左右内容不同就会各调各的
+        self.awb_gains = tuple(float(v) for v in awb_gains) if awb_gains else None
         self.retries = int(retries)
         self.warmup_frames = int(warmup_frames)
         self._left: Any = None
@@ -78,6 +81,10 @@ class Picamera2Backend:
             # 锁定帧周期是同步的前提；曝光由 AE 在周期内调整
             "FrameDurationLimits": (self._frame_us, self._frame_us),
         }
+        if self.awb_gains is not None:
+            # 关掉自动白平衡，两路用同一组增益，左右颜色才可比
+            controls["AwbEnable"] = False
+            controls["ColourGains"] = self.awb_gains
         config = cam.create_video_configuration(
             main={"size": (self.width, self.height), "format": "BGR888"},
             buffer_count=self.buffer_count,

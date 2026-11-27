@@ -130,6 +130,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap.add_argument("--no-sync", action="store_true")
     ap.add_argument("--no-stream", action="store_true")
     ap.add_argument("--out", default=None, help="服务统计 JSON 输出")
+    ap.add_argument("--awb-gains", default=None, metavar="R,B",
+                    help="固定白平衡增益（如 1.19,2.08）；不给则两台相机各跑各的 AWB")
     args = ap.parse_args(argv)
 
     overrides = {}
@@ -141,6 +143,11 @@ def main(argv: Optional[list[str]] = None) -> int:
         overrides["stream.transport"] = "none"
     if args.encoding:
         overrides["stream.encoding"] = args.encoding
+    if args.awb_gains:
+        try:
+            overrides["camera.awb_gains"] = [float(v) for v in args.awb_gains.split(",")]
+        except ValueError:
+            ap.error("--awb-gains 要写成 R,B，例如 1.19,2.08")
     cfg = load_config(args.config, overrides)
 
     svc = PiService(cfg, record_root=args.record_root, replay_root=args.replay_root)

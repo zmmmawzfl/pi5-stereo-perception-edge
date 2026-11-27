@@ -33,6 +33,7 @@ def build_backend(cfg: AppConfig, replay_root: Optional[str] = None) -> CameraBa
             fps=cfg.camera.fps,
             buffer_count=cfg.camera.buffer_count,
             max_skew_ms=cfg.camera.max_skew_ms,
+            awb_gains=cfg.camera.awb_gains,
             left_index=cfg.camera.left_index,
             right_index=cfg.camera.right_index,
         )

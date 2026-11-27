@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 from dataclasses import asdict, dataclass, field, fields, is_dataclass
 from pathlib import Path
-from typing import Any, Dict, Mapping, Optional, Type, TypeVar, get_type_hints
+from typing import Any, Dict, List, Mapping, Optional, Type, TypeVar, get_type_hints
 
 T = TypeVar("T")
 
@@ -26,6 +26,10 @@ class CameraConfig:
     backend: str = "auto"
     # None = 后端自己按 0.75 帧长算；标定这类静态场景可以放大到 1000 ms
     max_skew_ms: Optional[float] = None
+    # 固定白平衡 [红增益, 蓝增益]（libcamera 的 ColourGains）。
+    # None = 每台相机各跑各的 AWB —— 两路画面内容不同，收敛点就会差几个百分点，
+    # 同一场景左右颜色对不上；做点云着色/并排对比时给成同一组增益。
+    awb_gains: Optional[List[float]] = None
     left_index: int = 0
     right_index: int = 1
 
