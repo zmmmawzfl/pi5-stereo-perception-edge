@@ -45,6 +45,16 @@ class PublishStats:
         }
 
 
+def resize_for_stream(img: np.ndarray, width: int, height: int) -> np.ndarray:
+    """按 stream.width/height 缩放；0 表示原样。"""
+    if width <= 0 or height <= 0:
+        return img
+    h, w = img.shape[:2]
+    if (w, h) == (int(width), int(height)):
+        return img
+    return cv2.resize(img, (int(width), int(height)), interpolation=cv2.INTER_AREA)
+
+
 def encode_jpeg(img: np.ndarray, quality: int) -> bytes:
     ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, int(quality)])
     if not ok:
@@ -84,6 +94,8 @@ class ZmqPublisher:
         encoding: str = "jpeg",
         hwm: int = 4,
         meta_endpoint: Optional[str] = None,
+        width: int = 0,
+        height: int = 0,
     ) -> None:
         try:
             import zmq
@@ -101,16 +113,19 @@ class ZmqPublisher:
             self.meta_sock.bind(meta_endpoint)
         self.endpoint = endpoint
         self.jpeg_quality = int(jpeg_quality)
+        self.width = int(width)
+        self.height = int(height)
         self.encoding = str(encoding).lower()
         self.stats = PublishStats()
         self._wall_offset_ns = time.time_ns() - time.monotonic_ns()
 
     def publish(self, pair: CapturedPair) -> None:
-        h, w = pair.left.shape[:2]
-        for side, img, ts in (
+        for side, raw, ts in (
             ("left", pair.left, pair.ts_left_ns),
             ("right", pair.right, pair.ts_right_ns),
         ):
+            img = resize_for_stream(raw, self.width, self.height)
+            h, w = img.shape[:2]
             payload = encode_image(img, self.encoding, self.jpeg_quality)
             packet = make_packet(
                 pair_id=pair.pair_id,
@@ -263,7 +278,12 @@ def build_publisher(cfg: StreamConfig, record_root: Optional[str] = None):
         if cfg.endpoint.startswith("tcp://") and cfg.endpoint.rsplit(":", 1)[-1] == "5555":
             meta = cfg.endpoint.rsplit(":", 1)[0] + ":5556"
         pub = ZmqPublisher(
-            cfg.endpoint, cfg.jpeg_quality, encoding=cfg.encoding, meta_endpoint=meta
+            cfg.endpoint,
+            cfg.jpeg_quality,
+            encoding=cfg.encoding,
+            meta_endpoint=meta,
+            width=cfg.width,
+            height=cfg.height,
         )
         if cfg.publish_threaded:
             # 只把网络这一路放到后台；落盘（record_root）仍同步，不丢帧
