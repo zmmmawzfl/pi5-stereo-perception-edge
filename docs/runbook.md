@@ -110,7 +110,7 @@ python -m pi.tools.capture_calib --out data/recordings/calib_board --resume
 
 只想要原始素材（不带检测）时仍可用 `pi.tools.record_pairs --frames 150`。
 
-采完先体检，再标定。**体检和标定都要在 x86 主机上跑**：Pi 5 上 `findChessboardCornersSB`
+采完先体检，再标定。**体检和标定都要在 PC（Mac）上跑**：Pi 5 上 `findChessboardCornersSB`
 实测 2 分钟不返回（`pc.calib.cli calibrate` 第一步就是它）。体检用 classic 检测器，
 Pi 上也能跑，命令见 [`macos-pc/docs/calibration_capture.md`](../macos-pc/docs/calibration_capture.md)。
 
