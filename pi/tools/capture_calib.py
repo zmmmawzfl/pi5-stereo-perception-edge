@@ -53,6 +53,37 @@ def to_gray(img: np.ndarray) -> np.ndarray:
     return img if img.ndim == 2 else cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
 
 
+_ROTATE_CODES = {
+    90: cv2.ROTATE_90_CLOCKWISE,
+    180: cv2.ROTATE_180,
+    270: cv2.ROTATE_90_COUNTERCLOCKWISE,
+}
+
+
+def rotate_img(img: np.ndarray, deg: int) -> np.ndarray:
+    """顺时针旋转 deg 度（0/90/180/270）。只用于**判断**，落盘的帧仍是原始方向。
+
+    支架侧躺时（传感器相对基线转了 90°，排线朝左右），画面是横的：
+    不转正的话「把板挪到左上」会指错方向，覆盖网格也不是你看到的那个 3x3。
+    """
+    d = int(deg) % 360
+    if d == 0:
+        return img
+    if d not in _ROTATE_CODES:
+        raise ValueError(f"旋转角只能是 0/90/180/270，收到 {deg}")
+    return cv2.rotate(img, _ROTATE_CODES[d])
+
+
+def _rotation_from_capture(root: str) -> int:
+    p = Path(root) / "capture.json"
+    if not p.exists():
+        return 0
+    try:
+        return int(json.loads(p.read_text(encoding="utf-8")).get("rotation_deg", 0) or 0) % 360
+    except (OSError, ValueError):
+        return 0
+
+
 def downscale(gray: np.ndarray, scale: float) -> np.ndarray:
     if not scale or scale == 1.0:
         return gray
@@ -203,7 +234,7 @@ def print_grid(cells: Sequence[Sequence[int]]) -> None:
         print("      " + "".join(("●" if cells[r][c] else "·") + "  " for c in range(3)))
 
 
-def load_recorded(root: str, pattern: tuple[int, int], scale: float
+def load_recorded(root: str, pattern: tuple[int, int], scale: float, rotate: int = 0
                   ) -> tuple[list[np.ndarray], list[np.ndarray], list[str]]:
     """读已有录制目录，恢复每个已存姿态的角点（--resume 用）。
 
@@ -254,6 +285,7 @@ def load_recorded(root: str, pattern: tuple[int, int], scale: float
         if img is None:
             missing += 1
             continue
+        img = rotate_img(img, rotate)
         corners = detect(downscale(img, scale), pattern)
         if corners is None:
             missing += 1
@@ -286,6 +318,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                          " 8/9 要求对齐，9 = 全铺满）；收够 --target 对但格子不够时会继续拍")
     ap.add_argument("--resume", action="store_true",
                     help="接着已有目录继续拍（只补缺的格子，不清空已存的帧）")
+    ap.add_argument("--rotate", type=int, choices=(0, 90, 180, 270), default=None,
+                    help="判断覆盖/给提示前把画面顺时针转多少度（支架侧躺、排线朝左右时用 90）。"
+                         "落盘的帧仍是原始方向；角度写进 capture.json，标定时自动沿用")
     ap.add_argument("--min-fill", type=float, default=0.35,
                     help="棋盘长边至少占画面宽度的比例，默认 0.35（0 = 不检查）。"
                          "板太小的话焦距/距离/畸变能互相抵消，标出来的参数不可信；"
@@ -300,6 +335,18 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     cols, rows = (int(x) for x in args.pattern.lower().split("x"))
     pattern = (cols, rows)
+
+    rotate = args.rotate
+    if rotate is None:
+        rotate = _rotation_from_capture(args.out)
+        rot_src = "capture.json"
+    else:
+        rot_src = "--rotate"
+    args.rotate = rotate
+    eval_w, eval_h = (args.height, args.width) if rotate in (90, 270) else (args.width, args.height)
+    if rotate:
+        print(f"判断覆盖前把画面顺时针转 {rotate}°（来源：{rot_src}；落盘的帧仍是原始方向）",
+              flush=True)
 
     cfg = load_config(
         None,
@@ -325,19 +372,19 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     corners_list: list[np.ndarray] = []
 
     if args.resume:
-        corners_list, quads, notes = load_recorded(args.out, pattern, args.scale)
+        corners_list, quads, notes = load_recorded(args.out, pattern, args.scale, rotate)
         for note in notes:
             print("      " + note, flush=True)
         for i, quad in enumerate(quads):
             if i < len(corners_list):
-                hits = corner_cells(corners_list[i], args.width, args.height)
+                hits = corner_cells(corners_list[i], eval_w, eval_h)
             else:
                 cx, cy = quad.mean(axis=0)
-                hits = {cell_of(cx, cy, args.width, args.height)}
+                hits = {cell_of(cx, cy, eval_w, eval_h)}
             for col, row in hits:
                 cells[row][col] += 1
             sizes.append(board_size_px(quad))
-            fills.append(board_width_px(quad) / max(args.width, 1))
+            fills.append(board_width_px(quad) / max(eval_w, 1))
         accepted = len(quads)
         filled_now = sum(1 for r in range(3) for c in range(3) if cells[r][c] > 0)
         best_now = f"、最大占宽 {max(fills) * 100:.0f}%" if fills else ""
@@ -365,8 +412,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 sleep(args.interval)
             pair = backend.read()
             attempts += 1
-            gl = to_gray(pair.left)
-            gr = to_gray(pair.right)
+            gl = rotate_img(to_gray(pair.left), args.rotate)
+            gr = rotate_img(to_gray(pair.right), args.rotate)
             cl = detect(downscale(gl, args.scale), pattern)
             cr = detect(downscale(gr, args.scale), pattern)
             if cl is None or cr is None:
@@ -476,6 +523,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             "accepted": accepted,
             "skipped_duplicate": dupes,
             "min_move_px": args.min_move,
+            "rotation_deg": int(args.rotate) % 360,
             "interval_s": args.interval,
             "resumed": bool(args.resume),
             "cells_filled": filled,
@@ -497,6 +545,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             "right_miss": right_miss,
             "format": image_format,
             "image_size": [args.width, args.height],
+            "image_size_eval": [eval_w, eval_h],
             "quads": [[[round(float(x), 1), round(float(y), 1)] for x, y in np.asarray(q)]
                       for q in quads],
             "corners": [[[round(float(x), 1), round(float(y), 1)] for x, y in np.asarray(c)]

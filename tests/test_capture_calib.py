@@ -8,11 +8,13 @@ import cv2
 import numpy as np
 
 from pi.tools.capture_calib import (
+    _rotation_from_capture,
     board_size_px,
     board_width_px,
     cell_of,
     corner_cells,
     detect,
+    downscale,
     grid_hint,
     load_recorded,
     nearest_move,
@@ -20,6 +22,7 @@ from pi.tools.capture_calib import (
     pose_signature,
     quad_of,
     redundant,
+    rotate_img,
     to_gray,
 )
 
@@ -170,6 +173,41 @@ class TestResume(unittest.TestCase):
         corners, quads, notes = load_recorded(str(self.root), (9, 6), 0.5)
         self.assertEqual((corners, quads), ([], []))
         self.assertTrue(notes)
+
+
+class TestRotation(unittest.TestCase):
+    """支架侧躺时按 90° 判断覆盖：只转"判断用的灰图"，落盘的帧仍是原始方向。"""
+
+    def test_rotate_img_quarter_turns(self):
+        img = np.arange(4 * 6 * 3, dtype=np.uint8).reshape(4, 6, 3)
+        self.assertIs(rotate_img(img, 0), img)
+        np.testing.assert_array_equal(rotate_img(img, 90), cv2.rotate(img, cv2.ROTATE_90_CLOCKWISE))
+        np.testing.assert_array_equal(rotate_img(img, 270), cv2.rotate(img, cv2.ROTATE_90_COUNTERCLOCKWISE))
+        with self.assertRaises(ValueError):
+            rotate_img(img, 45)
+
+    def test_corner_cells_transpose_after_rotation(self):
+        # 画面转 90° 后，左右两列变成上下两行：覆盖网格必须跟着换，否则提示指错方向
+        img = draw_board()
+        gray = to_gray(img)
+        corners = detect(downscale(gray, 0.5), (9, 6))
+        self.assertIsNotNone(corners)
+        corners = corners.reshape(-1, 2) * 2.0
+        h, w = gray.shape
+        before = corner_cells(corners, w, h)
+        rot = rotate_img(gray, 90)
+        # 顺时针 90°：(x, y) -> (h-1-y, x)，网格跟着转：(c, r) -> (r, 2-c)
+        rc = np.stack([(h - 1) - corners[:, 1], corners[:, 0]], axis=1)
+        after = corner_cells(rc, rot.shape[1], rot.shape[0])
+        self.assertEqual(after, {(r, 2 - c) for c, r in before})
+
+    def test_rotation_from_capture_json(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(_rotation_from_capture(tmp), 0)
+            (Path(tmp) / "capture.json").write_text(json.dumps({"rotation_deg": 90}))
+            self.assertEqual(_rotation_from_capture(tmp), 90)
+            (Path(tmp) / "capture.json").write_text("not json")
+            self.assertEqual(_rotation_from_capture(tmp), 0)
 
 
 class TestDetect(unittest.TestCase):
