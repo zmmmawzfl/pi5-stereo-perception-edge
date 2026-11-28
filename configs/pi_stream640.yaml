@@ -1,0 +1,22 @@
+# 主线实时档（2026-11-28）：1640×1232@15 采集保视场，推流前缩到 640×480。
+# 用法：
+#   .venv/bin/python -m pi.service --config configs/pi_stream640.yaml --backend picamera2
+camera:
+  backend: picamera2
+  width: 1640
+  height: 1232
+  fps: 15
+  max_skew_ms: 1000       # 1640 下 P 环不收敛；静态场景用 1000 放行，动态场景自己收紧
+  buffer_count: 3
+
+sync:
+  enabled: true
+  kp: 0.05
+
+stream:
+  transport: zmq
+  endpoint: tcp://0.0.0.0:5555
+  encoding: jpeg
+  jpeg_quality: 90
+  width: 640              # 推流前 INTER_AREA 缩放；0 表示原样
+  height: 480

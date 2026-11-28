@@ -35,16 +35,16 @@
 ```mermaid
 flowchart LR
     subgraph Pi["Raspberry Pi 5 · 本仓库"]
-        L[IMX219 / cam0] --> CAP[Picamera2 双实例<br/>640×480 · 30 fps]
+        L[IMX219 / cam0] --> CAP[Picamera2 双实例<br/>1640×1232 · 15 fps]
         R[IMX219 / cam1] --> CAP
         CAP --> SYNC[PhaseLockController<br/>FrameDurationLimits]
-        SYNC --> PUB[ZMQ PUB :5555<br/>SDP1 + JPEG/raw + timestamps]
+        SYNC --> PUB[ZMQ PUB :5555<br/>SDP1 + JPEG/raw + 时间戳<br/>推流前可缩到 640×480]
     end
 
     subgraph Host["macOS / PC · Host 仓库"]
         SUB[ZMQ SUB] --> RECT[校正]
-        RECT --> SGBM[SGBM 96 / ROI / scale]
-        SGBM --> FUSE[LR + 纹理门控 + 路由]
+        RECT --> SGBM[SGBM 自动视差 / ROI / scale]
+        SGBM --> FUSE[LR + 路由（纹理门可选）]
         FUSE --> OBJ[检测 + 物体 3D]
         FUSE --> CLOUD[体素点云]
         OBJ --> OUT[PLY / JSON / ROS 2]
@@ -56,10 +56,11 @@ flowchart LR
 
 ## 3. 功能
 
-- **双 IMX219 采集**：Picamera2 两个实例，`buffer_count>=3`，640×480@30 fps；
+- **双 IMX219 采集**：Picamera2 两个实例，`buffer_count>=3`；主线 **1640×1232@15 fps**（保视场），也支持 640×480@30；
 - **时间戳同步**：P 控制环微调从动相机帧周期，不需要外部触发线；
 - **配对与重组**：`pair_id` + 左右 `SensorTimestamp`，Host 端按 id 重组；
 - **ZMQ 推流**：默认 JPEG 帧 + JSON header（可切 `raw_bgr8`），帧端口 `5555`，时间戳旁路 `5556`；
+  主线在推流前把 1640 缩到 **640×480**（`stream.width/height`），jpeg 约 **48.7 KB/帧**；
 - **无损录制**：PNG 序列 + `pairs.jsonl`，用于离线标定/复算；
 - **第一天基线**：时间戳差中位数/IQR、P 环前后对比、坏对统计；
 - **合成/回放后端**：没有相机也能跑通采集、配对、推流、统计链路。
@@ -68,16 +69,15 @@ flowchart LR
 
 | 能力 | 状态 | 说明 |
 |---|---|---|
-| 双 IMX219 枚举 | ✅ 实测 | `rpicam-hello` 看到 cam0/cam1 |
-| 单相机出图 | ✅ 实测 | `rpicam-still` 640×480 |
-| 双实例同时采集 | ✅ 实测 | `Picamera2Backend` 连续采集成对 |
-| 时间戳 P 环 | ✅ 实测 | 未控制 52.8 ms → 200 帧后 ~0.56 ms |
-| ZMQ 推流 / 录制 | ✅ 实测（x86 直连） | 千兆 TCP 943 Mbps；jpeg 300 对、raw 80 对 0 丢；长时间满载/热稳定性未跑 |
-| 刚性固定 / 基线 | 🟡 模型已给 | `hardware/` 有 60/80/100 mm STL；待打印、装配、标定 |
-| 真实标定 | ❌ 待做 | 固定在 Host 端完成，本仓库只采图 |
-| 运动/曝光同步 | ❌ 未测 | 时间戳对齐 ≠ 曝光同步 |
+| 双 IMX219 枚举 | ✅ 实测 | `rpicam-hello` 看到 cam0/cam1（2026-11-27） |
+| 双实例同时采集 | ✅ 实测 | 1640×1232@15（主线）与 640×480@30 都能成对出图 |
+| 时间戳 P 环 | ✅ 实测 | 640×480 下 52.8 ms → 200 帧后 ~0.56 ms；**1640×1232 下不收敛**（skew 中位约 −25 ms，见 §10） |
+| ZMQ 推流 / 录制 | ✅ 实测（Mac 直连） | 千兆 943 Mbps；主线 640 降采样 jpeg **48.7 KB/帧**；采集 1200 对 0 丢、推流线程发出 2396/2398 帧 |
+| 刚性固定 / 基线 | ✅ 已完成 | v4 支架已打印装配；卡尺量光心距 **80 mm**，`rig_check` 用画面里棋盘反推 **81.2 mm** |
+| 真实标定 | ✅ 已完成 | 20 对棋盘（Host 端标定）：1640 **RMS 0.634 px / B 80.196 mm**；640 **0.241 px / 80.195 mm** |
+| 运动/曝光同步 | ❌ 未测 | 1640 下 P 环不收敛，静态可用、动态有左右时刻差 |
 
-**40 个单元测试通过**：
+**81 个单元测试通过**：
 
 ```bash
 .venv/bin/python -m unittest discover -s tests -t .
@@ -137,12 +137,23 @@ python3 -m venv --system-site-packages .venv
 ```bash
 rpicam-hello --list-cameras
 
-# 先确认两张图都能出；cam1 需要手动调焦
+# 先确认两张图都能出；cam1 若发虚再手动调焦（2026-11-27 已装好并调过）
 rpicam-still --camera 0 --width 640 --height 480 --nopreview -t 500 -o /tmp/cam0.jpg
 rpicam-still --camera 1 --width 640 --height 480 --nopreview -t 500 -o /tmp/cam1.jpg
 ```
 
-**固定前只验证“能出图/能配对”，不要采标定板。** 没有刚性支架时，碰一下基线就变了。
+相机已装在 v4 支架上、标定也已完成（2026-11-27/28）。**换支架、动过镜头或拆装模组后必须重跑**
+`python -m pi.tools.rig_check` 与标定，不能沿用旧 npz。
+装配体检与采标定板（主机端标定见 Host 仓库 `docs/calibration_capture.md`）：
+
+```bash
+# 装配体检：用画面里的棋盘/纹理判基线轴、装反、并反推基线长度
+.venv/bin/python -m pi.tools.rig_check --width 1640 --height 1232 --fps 15 --frames 20 --ignore-skew
+
+# 采标定板：当拍当验，覆盖 8/9 格且棋盘占宽 ≥35% 才收工；v4 支架必须带 --rotate 90
+.venv/bin/python -m pi.tools.capture_calib \
+    --out data/recordings/calib_board --target 20 --min-cells 8 --min-fill 0.35 --rotate 90
+```
 
 ### 6.4 时间戳基线
 
@@ -163,7 +174,7 @@ rpicam-still --camera 1 --width 640 --height 480 --nopreview -t 500 -o /tmp/cam1
 ```bash
 # Pi
 .venv/bin/python -m pi.service \
-    --config configs/pi.yaml \
+    --config configs/pi_stream640.yaml \
     --record-root data/recordings/run1 \
     --duration 30
 
@@ -173,7 +184,8 @@ python -m pc.receive.record_pairs \
     --out data/recordings/day1 --max-pairs 100
 ```
 
-服务启动阶段会丢弃尚未对齐的帧（`dropped`），等 P 环收敛后开始稳定出对。
+服务启动阶段会丢弃尚未对齐的帧（`dropped`）。**注意**：640×480 下 P 环会收敛；主线 1640×1232 下不收敛，
+服务按 `camera.max_skew_ms`（主线设 1000）放行，skew 的真实分布写进 `--out` 的统计 JSON。
 
 两条与“归因”有关的实现细节：
 
@@ -212,11 +224,11 @@ raspberry-pi/
 │   ├── sync/           # PhaseLockController + 仿真
 │   ├── stream/         # ZMQ PUB / 文件落盘 / Tee
 │   ├── service.py      # 采集 → 同步 → 推流/录制
-│   └── tools/          # 时间戳基线、录制工具
+│   └── tools/          # 时间戳基线、录制、capture_calib、rig_check
 ├── shared/             # SDP1、配置、统计、合成场景、录制格式
-├── configs/            # default / pi
+├── configs/            # default / pi / pi_stream640（1640 采集 + 推流缩 640，主线）
 ├── hardware/           # 参数化双目支架 + 60/80/100 mm STL
-├── tests/              # 40 个 Pi 侧 unittest
+├── tests/              # 81 个 Pi 侧 unittest
 └── docs/               # 第一天、接口、联调、相机检查
 ```
 
@@ -232,9 +244,9 @@ raspberry-pi/
 | 收敛时间 | 约 150–200 帧（5–7 s @30 fps） |
 | 服务收敛期 | 前 ~131 对判坏对丢弃，之后稳定 |
 
-> 这些是**未固定**状态的数字。装上支架、调好焦后必须重测，不能直接当验收值。
+> 这些是**未固定**状态的数字（2026-11-27 已装 v4 支架，见下一节）。
 
-2026-11-14，Pi 5 ↔ x86 Ubuntu 直连，640×480，**未固定/未标定**：
+2026-11-14，Pi 5 ↔ x86 Ubuntu 直连（该 x86 已于 2026-11-28 移除，现役 Mac），640×480，**当时未固定/未标定**：
 
 | 项 | 结果 |
 |---|---|
@@ -242,6 +254,17 @@ raspberry-pi/
 | jpeg 300 对 | 600 帧 **0 丢**；左右时间戳差 median **0.218 ms** |
 | raw_bgr8 80 对 | 160 帧 **0 丢**，单帧 900 KiB；但左右时间戳差 median **14.9 ms** |
 | Pi 侧服务 | 380 对 dropped 80，skew median **0.219 ms**（300 帧后 P 环收敛） |
+
+2026-11-27/28，v4 支架固定 + Mac（10.42.0.190）直连，主线 1640×1232@15 fps：
+
+| 项 | 结果 |
+|---|---|
+| 装配体检 `rig_check` | 极线残差 **2.52 px**（0.15% 宽）、棋盘反推基线 **81.2 mm**（卡尺 80） |
+| 标定（20 对，1640） | RMS **0.634 px**、B **80.196 mm**、f 1230.9 px、极线 0.50 px |
+| 标定（同批缩到 640） | RMS **0.241 px**、B **80.195 mm**、f 482.8 px、极线 0.194 px |
+| 640 实时档推流 | 15 fps 采集、jpeg 640×480 **48.7 KB/帧**、1200 对 0 丢、skew 中位 −25.6 ms |
+| 推流线程 | `publish_threaded: true` 下 2396/2398 帧发出（丢 2 帧，队列满丢最旧） |
+| 供电 | `get_throttled = 0x0`，本次开机 0 次欠压 |
 
 > raw 的 14.9 ms 不是链路问题：raw 下边采集边拷贝 900 KiB/帧，P 环未能在 30 fps
 > 节奏内收敛（period 一直贴在 33033 µs）。要跑 raw 需先解决采集侧拷贝开销。
@@ -251,15 +274,14 @@ raspberry-pi/
 
 **限制**
 
-- 相机未刚性固定，基线长度未知，标定结果不可复现；
-- `cam1` 当前失焦，需要先调镜头；
+- 已用 v4 支架刚性固定（M2 螺钉 + 80 mm 基线）；**动过支架、拆装模组或碰过镜头后必须重跑 `rig_check` 与标定**，旧 npz 不能沿用；
+- **1640×1232 下 P 环不收敛**（period 恒 40000 µs、skew 中位 −25 ms）：静态场景无影响，动态场景左右不是同一时刻；
 - P 环只对齐**时间戳**，不保证曝光起始时刻完全一致；
 - 推流默认 JPEG over ZMQ（可 `raw_bgr8`），不是 H.264/WebRTC；压缩伪影需在 Host 端量化；
 - **供电（2026-11-26 已解决）**：27 W 官方电源已上，`vcgencmd get_throttled` = `0x0`、开机 `Undervoltage detected` 0 次；历史：10 W 电源时长期 `0x50000`，2026-11-14 满载测试整机掉电一次（当时 10 W 电源不建议长时间满载，27 W 已无此限制）。
-- **相机探测失败（2026-11-15）**：掉电重启后两路 IMX219 都报
-  `imx219 10-0010: Error reading reg 0x0000: -121` / `probe with driver imx219 failed`，
-  `rpicam-hello --list-cameras` 显示 No cameras available → 先重插 CSI 排线、再换 27 W 电源重启排查；
-  **2026-11-27 复核：两路 CSI 排线现在是拔下的（`No cameras available!`），插回即可；欠压问题已随 27 W 电源解决。**
+- **相机探测失败（历史）**：2026-11-15 掉电重启后两路 IMX219 报
+  `imx219 10-0010: Error reading reg 0x0000: -121` / `probe with driver imx219 failed`。
+  **2026-11-27 已插回并完成标定**；若再出现 `No cameras available`，先查 CSI 排线与 /boot/firmware/config.txt 里的两条 overlay。
 - 千兆吞吐已测（943 Mbps），但 raw_bgr8 的采集侧拷贝仍是瓶颈；长时间满载/散热降频未测。
 
 **路线图**
@@ -287,7 +309,8 @@ raspberry-pi/
 ## 12. 说明
 
 - 本仓库是**边缘采集端**，不要在 Pi 上跑 SGBM/点云；
-- 640×640 不是 IMX219 原生模式；raw BGR 30fps 约 590 Mbps，默认仍用 JPEG。
+- 640×480 **不是 IMX219 的原生模式**：原生 640 是 1640×1232 网格的 1:1 中心裁切（FOV 只有 39%），
+  **不要用它采集**；主线是 1640 采集 + 推流前 `INTER_AREA` 缩到 640。raw BGR 30 fps 约 590 Mbps，默认仍用 JPEG。
   链路预算与建议见 Host 仓库 `docs/transport.md`。
 - `.venv` 是 Linux/aarch64 的，不要复制到 Mac；
 - 模型权重不在本仓库；Host 端的模型许可见其 README。
