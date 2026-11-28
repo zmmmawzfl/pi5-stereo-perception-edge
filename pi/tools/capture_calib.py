@@ -70,6 +70,24 @@ def detect(gray: np.ndarray, pattern: tuple[int, int]) -> Optional[np.ndarray]:
     return corners.astype(np.float32)
 
 
+def refine_full(gray: np.ndarray, corners: np.ndarray, scale: float) -> np.ndarray:
+    """把降采样图上的角点搬回原分辨率，并在原图上重做亚像素精化。
+
+    经典检测器在 1640x1232 这种大图上对"板占半幅 + 略微失焦"的帧很挑，降到
+    半幅反而稳；但标定要的是原分辨率的亚像素角点。所以：粗检在降采样图上做
+    （快、宽容），精化回原图做（准）。
+    """
+    pts = np.asarray(corners, np.float32).reshape(-1, 1, 2)
+    if scale and scale != 1.0:
+        pts = pts / float(scale)
+    criteria = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 40, 1e-3)
+    try:
+        pts = cv2.cornerSubPix(gray, pts, (7, 7), (-1, -1), criteria)
+    except cv2.error:
+        pass
+    return pts.astype(np.float32)
+
+
 def quad_of(corners: np.ndarray, pattern: tuple[int, int]) -> np.ndarray:
     """棋盘最外圈四角。"""
     cols, rows = pattern
@@ -230,7 +248,6 @@ def load_recorded(root: str, pattern: tuple[int, int], scale: float
 
     corners_list: list[np.ndarray] = []
     missing = 0
-    inv = 1.0 / scale if scale else 1.0
     for rec in rows:
         rel = rec.get("left")
         img = cv2.imread(str(Path(root) / rel), cv2.IMREAD_GRAYSCALE) if rel else None
@@ -241,7 +258,8 @@ def load_recorded(root: str, pattern: tuple[int, int], scale: float
         if corners is None:
             missing += 1
             continue
-        corners_list.append(corners.reshape(-1, 2) * inv)
+        corners = refine_full(img, corners, scale)
+        corners_list.append(corners.reshape(-1, 2))
     notes.append(f"从已有 {len(rows)} 对里恢复 {len(corners_list)} 个姿态")
     if missing:
         notes.append(f"{missing} 张读不出角点（缺文件或板出画），续拍时可能重复存同一姿态")
@@ -366,10 +384,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                                                fills[-1] if fills else None, args.min_fill), flush=True)
                 continue
 
-            inv = 1.0 / args.scale if args.scale else 1.0
+            # 角点搬回原分辨率再做亚像素精化：标定用的就是这套坐标
+            cl = refine_full(gl, cl, args.scale)
+            cr = refine_full(gr, cr, args.scale)
             # 姿态一律按**左目**算：右目被基线平移了几百像素（视差），拿它定格子会让
             # 「板在画面右侧」被判成中间、左侧的点被判成右边，提示就指错方向了。
-            corners_l = np.asarray(cl, np.float64).reshape(-1, 2) * inv
+            corners_l = np.asarray(cl, np.float64).reshape(-1, 2)
             quad = quad_of(corners_l, pattern)
             why_dup = None
             if args.min_move > 0:
