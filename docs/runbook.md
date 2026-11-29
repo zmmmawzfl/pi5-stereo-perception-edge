@@ -203,28 +203,29 @@ python -m pc.receive.live --replay-root data/recordings/day1 \
     --calib data/calib/stereo_calib.npz --out runs/live --save-cloud-every 10
 ```
 
-再起 ROS 2 节点：
+旧 v4 的实时 640 档使用与 640 对应的 90° 标定。两个终端的环境和显示机步骤见 [Host 手册](https://github.com/zmmmawzfl/pi5-stereo-perception-host/blob/main/docs/ros2_foxglove.md)；以下在 Host 仓库中运行：
 
 ```bash
-source /opt/ros/humble/setup.bash
-python -m pc.ros2.pointcloud_node --calib data/calib/stereo_calib.npz \
-    --endpoint tcp://<PI_IP>:5555 --publish-hz 10
-ros2 run foxglove_bridge foxglove_bridge
+source /opt/ros/humble/setup.bash  # 仅 Linux；现役 Mac 激活 robostack ros
+python -m pc.ros2.pointcloud_node --config configs/pc640.yaml --calib data/calib/stereo_calib_640.npz \
+    --endpoint tcp://10.42.0.1:5555 --publish-hz 10 --cloud-colors packed-rgb
+# 另一 ROS 终端；只监听回环。SDK 客户端连 18765，Studio 1.87 通过只读中继连 18766
+ros2 run foxglove_bridge foxglove_bridge --ros-args -p address:=127.0.0.1 -p port:=18765
 ```
 
 检查顺序：
 
 1. `ros2 topic hz /stereo/points` 应接近 `--publish-hz`，而不是 Pi 的采集帧率；
 2. `ros2 topic echo /stereo/left/camera_info --once` 的 `width/height` 与深度图一致；
-3. Foxglove 里点云位置不飘、颜色正常（RGB 模式）、没有 normals；
-4. 静态 TF：`ros2 run tf2_ros static_transform_publisher 0 0 0 0 0 0 world camera_left`；
+3. 在原生布局中看 `/stereo/points`，Studio 1.87 的界面选 **BGR (packed)**（布局值 `colorMode=rgb`），不要选带 alpha 的模式；
+4. 固定坐标系选消息头的 `camera_left`，不需要 TF。仅在需要别的坐标系时提供真实变换；
 5. 端到端延迟与 CPU/内存记进验收表：`live` 的 `summary.json.resources` 是同一套进程级指标。
 
 常见故障：
 
 | 现象 | 检查 |
 |---|---|
-| Foxglove 点云全白/全黑 | 颜色字段是否为 `r/g/b`；面板 Color mode 选 RGB |
+| Foxglove 点云全白/全黑 | 节点用 `--cloud-colors packed-rgb`；字段 `rgb`，Studio 1.87 选 **BGR (packed)**，不要 BGRA |
 | 点云不动/重叠 | TF 是否重复发布；decay 是否过大 |
 | RTAB-Map 不同步 | 图像、深度、camera_info 是否同一 `stamp`、同一尺寸 |
 | 代价地图 CPU 高 | 是否绕过体素直接喂了稠密点云；`/stereo/points` 应已降采样 |

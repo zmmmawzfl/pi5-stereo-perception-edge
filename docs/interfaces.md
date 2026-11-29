@@ -153,10 +153,10 @@ FusedDisparity(disp, valid, source: uint8 HxW, stats: dict)
 
 | 话题 | 类型 | 关键字段 |
 |---|---|---|
-| `/stereo/points` | `sensor_msgs/PointCloud2` | `x,y,z` float32；`r,g,b` uint8；`point_step=16`；`frame_id=camera_left` |
+| `/stereo/points` | `sensor_msgs/PointCloud2` | `x,y,z` float32；默认独立 `r/g/b:UINT8`，`--cloud-colors packed-rgb` 则 `rgb@12:UINT32`（`0x00RRGGBB`，小端 B/G/R/0）；两者 `point_step=16`、`frame_id=camera_left` |
 | `/stereo/depth` | `sensor_msgs/Image` | `encoding=16UC1`，mm，0=无效，与左图同尺寸 |
 | `/stereo/left/image_rect` | `sensor_msgs/Image` | `encoding=bgr8`，校正后左图 |
-| `/stereo/left/camera_info` | `sensor_msgs/CameraInfo` | 校正内参；`D=0`，`K=K1`，`P=P1` |
+| `/stereo/left/camera_info` | `sensor_msgs/CameraInfo` | 校正内参；`D=0`，`K=P1[:3,:3]`，`P=P1` |
 | `/stereo/objects` | `std_msgs/String` | JSON：`pair_id/objects/coverage/timings_ms/skew_ms` |
 
 点云与 PLY 使用同一相机坐标系和单位；不发布 normals（导航/可视化不需要，省带宽）。
