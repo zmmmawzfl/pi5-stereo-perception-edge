@@ -123,6 +123,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap.add_argument("--backend", default=None, choices=["auto", "picamera2", "synthetic", "replay"])
     ap.add_argument("--encoding", default=None, choices=["jpeg", "raw_bgr8"],
                     help="视频载荷编码；raw_bgr8 用于链路评估/无损调试")
+    ap.add_argument("--jpeg-quality", type=int, metavar="1..100",
+                    help="仅覆盖本次 JPEG 推流质量（整数 1..100）；不指定则沿用配置")
     ap.add_argument("--replay-root", default=None)
     ap.add_argument("--record-root", default=None, help="无损落盘目录（PNG）")
     ap.add_argument("--frames", type=int, default=None)
@@ -143,12 +145,18 @@ def main(argv: Optional[list[str]] = None) -> int:
         overrides["stream.transport"] = "none"
     if args.encoding:
         overrides["stream.encoding"] = args.encoding
+    if args.jpeg_quality is not None:
+        if not 1 <= args.jpeg_quality <= 100:
+            ap.error("--jpeg-quality 必须是 1..100 的整数")
+        overrides["stream.jpeg_quality"] = args.jpeg_quality
     if args.awb_gains:
         try:
             overrides["camera.awb_gains"] = [float(v) for v in args.awb_gains.split(",")]
         except ValueError:
             ap.error("--awb-gains 要写成 R,B，例如 1.19,2.08")
     cfg = load_config(args.config, overrides)
+    if args.jpeg_quality is not None and cfg.stream.encoding != "jpeg":
+        ap.error("--jpeg-quality 仅适用于 stream.encoding=jpeg")
 
     svc = PiService(cfg, record_root=args.record_root, replay_root=args.replay_root)
     report = svc.run(max_frames=args.frames, duration_s=args.duration)

@@ -1,0 +1,24 @@
+# 可选实机 A/B 档：18 Hz，标称帧周期约 55556 µs；不改变主线默认。
+# .venv/bin/python -m pi.service --config configs/pi_stream640_18.yaml --backend picamera2
+# 维持主线宽放行阈值；应记录实际 skew 分布，不能由帧率或放行率推断同步改善。
+camera:
+  backend: picamera2
+  width: 1640
+  height: 1232
+  fps: 18
+  max_skew_ms: 1000       # 同原档，放行不等于同步精度
+  buffer_count: 3
+
+sync:
+  enabled: true
+  kp: 0.05
+  min_frame_us: 53556    # 标称周期 −2 ms，允许原有 ±300 µs 调节
+  max_frame_us: 57556    # 标称周期 +2 ms
+
+stream:
+  transport: zmq
+  endpoint: tcp://0.0.0.0:5555
+  encoding: jpeg
+  jpeg_quality: 90
+  width: 640              # 推流前 INTER_AREA 缩放；0 表示原样
+  height: 480
