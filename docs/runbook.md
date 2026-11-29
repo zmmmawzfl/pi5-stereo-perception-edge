@@ -3,7 +3,7 @@
 按顺序做四件事：**最短链路 → 标定 → 在线处理 → 离线复算**。
 每一步都有明确的"看到什么才算通"。
 
-> 当前实机是 Pi 5 + 双 IMX219 直连 Mac M2，已完成采集、JPEG、深度、浏览器和 ROS 2 验收。本文保留基础联调步骤；现用 640 配置与启动顺序见 [Host 手册 §3.3.1](https://github.com/zmmmawzfl/pi5-stereo-perception-host/blob/main/docs/runbook.md)。
+> 当前实机是 Pi 5 + 双 IMX219 直连 Mac M2，已完成采集、JPEG、深度、浏览器和 ROS 2 验收。现用 640 推流见[本手册 §3](#pi640-send)；同时看二维与 ROS 点云请按 [Host 共享节点与回环 bridge](https://github.com/zmmmawzfl/pi5-stereo-perception-host/blob/main/docs/ros2_foxglove.md#mac-start) 操作，不再起独立在线预览进程。
 
 > **需要恢复 Mac 项目时**：Pi 上的私有快照保留了实机标定和未提交文件，GitHub clone 不含这些数据。先在 Pi 的快照目录执行 `sha256sum -c SHA256SUMS`，再按 [Host 恢复手册](https://github.com/zmmmawzfl/pi5-stereo-perception-host/blob/main/docs/mac_project_restore.md) 在 Mac 的空目录试解。
 
@@ -25,10 +25,7 @@ ping <PI_IP>                    # 先确认二层可达
 python -c "import cv2, zmq; print(cv2.__version__)"
 ```
 
-**macOS PC：** 视觉链路用 `requirements-macos.txt` 在原生跑；ROS 2/Foxglove 用
-`docker compose`（Humble，纯 CPU），不需要在 Mac 上装 ROS 2。详见
-[`docs/macos_docker.md`](macos_docker.md)。先在原生确认
-`python -m pc.runtime` 能看到 `CoreMLExecutionProvider`。
+**macOS PC：** 现役 Mac 用原生 robostack Humble 运行共享预览和 ROS 节点，见 [Host 原生安装手册](https://github.com/zmmmawzfl/pi5-stereo-perception-host/blob/main/docs/ros2_macos.md)。单独做视觉处理可用 Host 视觉 venv；Docker 是备选，不是必须同时运行的服务。
 
 **端口：** Pi 绑定 `5555`（视频帧）和 `5556`（时间戳旁路）。两端防火墙都要放行 TCP 5555/5556。
 PC 是客户端（SUB connect），不需要开放入站。Docker 里访问宿主机用
@@ -49,7 +46,7 @@ python -m pi.service --config configs/pi.yaml \
 **PC（建议先启动它，SUB 连接后 Pi 再发，避免 PUB/SUB 慢加入丢首帧）：**
 
 ```bash
-cd /path/to/raspberry-pi
+cd /path/to/macos-pc
 python -m pc.receive.record_pairs --endpoint tcp://<PI_IP>:5555 \
     --out data/recordings/smoke_pc --max-pairs 100 --idle-timeout 30
 ```
@@ -113,7 +110,7 @@ python -m pi.tools.capture_calib --out data/recordings/calib_board --resume
 
 采完先体检，再标定。**体检和标定都要在 PC（Mac）上跑**：Pi 5 上 `findChessboardCornersSB`
 实测 2 分钟不返回（`pc.calib.cli calibrate` 第一步就是它）。体检用 classic 检测器，
-Pi 上也能跑，命令见 [`macos-pc/docs/calibration_capture.md`](../macos-pc/docs/calibration_capture.md)。
+Pi 上也能跑，命令见 [Host 标定手册](https://github.com/zmmmawzfl/pi5-stereo-perception-host/blob/main/docs/calibration_capture.md)。
 
 ### 2b. 在 PC 上直接标定（无需手工分左右目录）
 
@@ -135,23 +132,52 @@ python -m pc.calib.cli inspect --calib data/calib/stereo_calib.npz
 
 > 也可以用 `--left data/calib/left --right data/calib/right` 读两个目录（文件名排序一一对应）。
 
-## 3. 在线联动
+<a name="pi640-send"></a>
 
-**Pi**（保持运行，默认推流 + 同步环）：
+## 3. 在线联动：v4 640 主线
 
-```bash
-python -m pi.service --config configs/pi.yaml
-```
-
-**PC**（另开终端）：
+先在 Mac 启动[共享节点](https://github.com/zmmmawzfl/pi5-stereo-perception-host/blob/main/docs/ros2_foxglove.md#mac-start)接收，再从 Pi 仓库目录执行（只启动一个采集服务）：
 
 ```bash
-python -m pc.receive.live --endpoint tcp://<PI_IP>:5555 \
-    --calib data/calib/stereo_calib.npz \
-    --out runs/live --save-every 30
+.venv/bin/python -m pi.service --backend picamera2 --config configs/pi_stream640.yaml
 ```
 
-每帧输出一行 `[live] pair=... objects=... total=...ms`，并在 `runs/live/` 写：
+主线在 1640×1232 全视场采集、缩到 640×480 后才 JPEG 推流，沿用旧 v4 匹配的 640 标定。`camera.fps: 15` 是配置值，不是实收对数或 ROS 发布率；不要用传感器原生裁切 640 替代这个缩放。
+
+**可选采集档（2026-11-29 实机 20 秒对照）**：下面两档只改 `camera.fps` 和 `sync.min/max_frame_us`（标称周期 ±2 ms），采集尺寸、640 推流、q90、`max_skew_ms: 1000` 和 ±300 µs 调节步长都与主线一致（`tests/test_stream640_profiles.py`）。它们不是默认启动命令，日志里仍要按小节的读数口径看实际值。
+
+```bash
+.venv/bin/python -m pi.service --backend picamera2 --config configs/pi_stream640_18.yaml
+.venv/bin/python -m pi.service --backend picamera2 --config configs/pi_stream640_sync15.yaml
+```
+
+| 配置（Pi 5，同一场景、20 s） | 实收对数 | 帧周期 | 曝光差绝对值中位 | p90 | 最大 | 丢弃 |
+|---|---:|---|---:|---:|---:|---:|
+| `pi_stream640.yaml`（主线 15） | 302（15.1 对/s） | 恒 40000 µs | 25.3 ms | — | 80.8 ms | 0 |
+| `pi_stream640_18.yaml`（18） | 361（18.1 对/s） | 55256–55553 µs | 16.9 ms | 59.0 ms | 67.8 ms | 0 |
+| `pi_stream640_sync15.yaml`（限幅 15） | 301（15.0 对/s） | 66367–66660 µs | 27.3 ms | 62.5 ms | 69.5 ms | 0 |
+
+三档 `get_throttled` 均为 0x0、每个相机 `test_pattern=0`。18Hz 档在这 20 秒内能稳定发完不丢帧，但曝光差分布和另外两档不同，**不能**由帧率、放行率或这组 skew 推断运动同步变好；`max_skew_ms` 是放行阈值，不是同步精度。要测运动精度得另做带真值运动的实验。
+
+**可选 q95 对照**：停掉上一轮后，用同一条 Pi 命令追加 `--jpeg-quality 95`；不加时沿用[主线配置](../configs/pi_stream640.yaml)的 **q90**。该参数只覆盖本次 JPEG 推流，合法值 1–100，不用于 `raw_bgr8`，不改 YAML、帧率或视场。q95 通常少一些压缩痕迹，也可能增加编码负载和每帧字节数，并不保证深度更准。对照时保持机位、照明、配置和接收端相同，可用 `--out` 给两次运行各写一份统计，比较 `report.publisher.avg_kb`、发送队列丢弃、Host 配对缺号与同场景深度，而不只看画面是否更清晰。
+
+例如，已停主线且 Host 已就绪时，单独跑一轮 q95；要复测 q90 则省略质量参数，并换一个输出文件名：
+
+```bash
+.venv/bin/python -m pi.service --backend picamera2 --config configs/pi_stream640.yaml \
+    --jpeg-quality 95 --duration 30 --out "runs/q95-$(date +%Y%m%d-%H%M%S).json"
+```
+
+**Host 两种用法择一：** 共享节点以 `--preview-port 8080 --publish-hz 10` 在一次订阅/计算后同时供预览和 ROS（§7）。若不需要 ROS、只看二维或要落盘，才在 Host 仓库**单独**运行独立工具，例如：
+
+```bash
+python -m pc.receive.live --endpoint tcp://10.42.0.1:5555 \
+    --calib data/calib/stereo_calib_640.npz --config configs/pc640.yaml \
+    --out "runs/live-$(date +%Y%m%d-%H%M%S)" --save-every 30 \
+    --preview-host 127.0.0.1 --preview-port 8080
+```
+
+独立工具每帧输出一行 `[live] pair=... objects=... total=...ms`，并在 `--out` 目录写：
 
 - `objects.jsonl`：每帧物体列表（`center_3d`、`bbox_2d`、`depth_source`、`valid_ratio`）；
 - `overlay_00030.png`：检测框 + 质心 + 深度；
@@ -198,7 +224,7 @@ python -m tools.motion_jitter --replay-root data/recordings/static \
 
 ## 7. ROS 2 / Foxglove 联调（在装了 ROS 2 的 PC 上）
 
-先确认纯 Python 管线能出点云（不需要 ROS 2）：
+如需先做离线对照，可在 Host 仓库用已有录制确认纯 Python 管线能出点云（不需要 ROS 2）；正常联调不必同时启动另一套处理：
 
 ```bash
 python -m pc.receive.live --replay-root data/recordings/day1 \
@@ -210,18 +236,18 @@ python -m pc.receive.live --replay-root data/recordings/day1 \
 ```bash
 source /opt/ros/humble/setup.bash  # 仅 Linux；现役 Mac 激活 robostack ros
 python -m pc.ros2.pointcloud_node --config configs/pc640.yaml --calib data/calib/stereo_calib_640.npz \
-    --endpoint tcp://10.42.0.1:5555 --publish-hz 10 --cloud-colors packed-rgb
+    --endpoint tcp://10.42.0.1:5555 --publish-hz 10 --cloud-colors packed-rgb --preview-port 8080
 # 另一 ROS 终端；只监听回环。SDK 客户端连 18765，Studio 1.87 通过只读中继连 18766
 ros2 run foxglove_bridge foxglove_bridge --ros-args -p address:=127.0.0.1 -p port:=18765
 ```
 
 检查顺序：
 
-1. `ros2 topic hz /stereo/points` 应接近 `--publish-hz`，而不是 Pi 的采集帧率；
+1. 共享节点的预览默认只绑 Mac 回环。在 Mac 或转发了 8080 的授权显示机打开 `http://127.0.0.1:8080/`；每个已处理图像对更新预览。可加 `--preview-depth-range .5 4` 固定伪彩，默认自适应，不改测距。ROS 另取最新结果，`ros2 topic hz /stereo/points` 测的是实收，不等于 Pi 配置帧率或 10 Hz 上限；
 2. `ros2 topic echo /stereo/left/camera_info --once` 的 `width/height` 与深度图一致；
 3. 在原生布局中看 `/stereo/points`，Studio 1.87 的界面选 **BGR (packed)**（布局值 `colorMode=rgb`），不要选带 alpha 的模式；
 4. 固定坐标系选消息头的 `camera_left`，不需要 TF。仅在需要别的坐标系时提供真实变换；
-5. 端到端延迟与 CPU/内存记进验收表：`live` 的 `summary.json.resources` 是同一套进程级指标。
+5. 分别记录源端丢弃、预览处理和 ROS 实收；旧 `live` 与 ROS 双进程仅作独立对照，不能当成当前共享节点的性能。
 
 常见故障：
 
