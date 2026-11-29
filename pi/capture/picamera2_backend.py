@@ -86,7 +86,8 @@ class Picamera2Backend:
             controls["AwbEnable"] = False
             controls["ColourGains"] = self.awb_gains
         config = cam.create_video_configuration(
-            main={"size": (self.width, self.height), "format": "BGR888"},
+            # libcamera 的 RGB888 在 Pi 内存中是 B,G,R；make_array 不换序。
+            main={"size": (self.width, self.height), "format": "RGB888"},
             buffer_count=self.buffer_count,
             controls=controls,
         )

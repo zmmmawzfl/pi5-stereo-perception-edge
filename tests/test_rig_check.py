@@ -62,8 +62,8 @@ class SummarizeTest(unittest.TestCase):
         self.assertAlmostEqual(info["median_dx"], -12, delta=4.0)
         self.assertLess(info["epipolar_resid"], 0.006 * 240)
 
-    def test_baseline_along_y_means_rig_on_its_side(self):
-        # 整套支架侧放 90°：两只模组彼此没问题，但视差落在画面的 y 轴上
+    def test_baseline_along_y_in_sensor_coordinates(self):
+        # 交换两个图像轴，模拟基线相对像素轴为竖直；整机摆放方向无关。
         left = np.ascontiguousarray(np.transpose(self.left, (1, 0, 2)))
         right = np.ascontiguousarray(np.transpose(self.right, (1, 0, 2)))
         info = summarize(left, right)

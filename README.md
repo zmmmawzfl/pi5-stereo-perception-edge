@@ -56,7 +56,7 @@ flowchart LR
 
 ## 3. 功能
 
-- **双 IMX219 采集**：Picamera2 两个实例，`buffer_count>=3`；主线 **1640×1232@15 fps**（保视场），也支持 640×480@30；
+- **双 IMX219 采集**：两个 Picamera2 实例请求 `RGB888`，给 OpenCV 的实际内存顺序是 BGR；[通道验证与旧数据说明](docs/rig_check.md)。`buffer_count>=3`；主线 **1640×1232@15 fps**（保视场），也支持 640×480@30；
 - **时间戳同步**：P 控制环微调从动相机帧周期，不需要外部触发线；
 - **配对与重组**：`pair_id` + 左右 `SensorTimestamp`，Host 端按 id 重组；
 - **ZMQ 推流**：默认 JPEG 帧 + JSON header（可切 `raw_bgr8`），帧端口 `5555`，时间戳旁路 `5556`；
@@ -77,7 +77,7 @@ flowchart LR
 | 真实标定 | ✅ 已完成 | 20 对棋盘（Host 端标定）：1640 **RMS 0.634 px / B 80.196 mm**；640 **0.241 px / 80.195 mm** |
 | 运动/曝光同步 | ❌ 未测 | 1640 下 P 环不收敛，静态可用、动态有左右时刻差 |
 
-**81 个单元测试通过**：
+**83 个单元测试**（含两眼 BGR、JPEG 和 raw 线格式回归）：
 
 ```bash
 .venv/bin/python -m unittest discover -s tests -t .
@@ -228,7 +228,7 @@ raspberry-pi/
 ├── shared/             # SDP1、配置、统计、合成场景、录制格式
 ├── configs/            # default / pi / pi_stream640（1640 采集 + 推流缩 640，主线）
 ├── hardware/           # 参数化双目支架 + 60/80/100 mm STL
-├── tests/              # 81 个 Pi 侧 unittest
+├── tests/              # Pi 侧 unittest
 └── docs/               # 第一天、接口、联调、相机检查
 ```
 

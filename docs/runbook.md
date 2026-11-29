@@ -3,8 +3,7 @@
 按顺序做四件事：**最短链路 → 标定 → 在线处理 → 离线复算**。
 每一步都有明确的"看到什么才算通"。
 
-> 本手册的命令已在同一台机器上用 `pi.service`（synthetic）→ ZMQ → `pc.receive.record_pairs`
-> / `pc.receive.live` 跑通；跨两台机器的真实网线/交换机环境尚未实测。
+> 当前实机是 Pi 5 + 双 IMX219 直连 Mac M2，已完成采集、JPEG、深度、浏览器和 ROS 2 验收。本文保留基础联调步骤；现用 640 配置与启动顺序见 [Host 手册 §3.3.1](https://github.com/zmmmawzfl/pi5-stereo-perception-host/blob/main/docs/runbook.md)。
 
 ## 0. 一次性准备
 

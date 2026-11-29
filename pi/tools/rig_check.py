@@ -8,9 +8,8 @@
 逆映射回左图坐标，看哪个假设下**垂直于基线那一轴的离散**最小。
 
 为什么是「垂直那一轴」：基线上的位移（视差）本来就随深度铺开几百 px，不能拿来
-判对齐；真正该接近常数的是另一轴。而且**整机一起侧放 90° 时基线在画面里是竖直
-的**（实测：棋盘四角 dx≈10 px、dy≈83 px）——这时基线沿 y、垂直轴是 x，判据要
-跟着换轴。上一版只看 dy，遇到侧放的支架会误报「装歪了」。
+判对齐；真正该接近常数的是另一轴。v4 模组相对基线转了 90°，原图中视差沿 y
+（实测棋盘四角 dx≈10 px、dy≈83 px），判据应看 x。整机怎么放都不改变这个相对方向。
 
 阈值按画面尺寸缩放：垂直轴离散 > 0.6% 只警告，> 2% 才判 tilted 要重装 ——
 真机上两只模组差零点几度是打印公差，标定吸收得掉，不该劝用户拆机重装。
@@ -252,8 +251,8 @@ def summarize(left: np.ndarray, right: np.ndarray, max_features: int = 4000,
     out["verdict"] = "baseline_along_y"
     out["message"] = (
         "极线对齐（x 方向离散 %.1f px），但视差沿 **y** 铺开（中位 %.2f px、离散 %.2f px）——"
-        "说明整套支架（两只一起）侧转了 90°，不是装反、也不需要拆模组。标定照样成立，"
-        "只是校正后的图像相对世界是躺倒的。想让画面直立，把支架整体立起来再测一次即可。"
+        "这是基线相对两眼原图的方向，转动整机不会改变它。保留当前 v4 装配时，采集保存原图，"
+        "标定时用 --rotate 90，运行时使用这份带旋转记录的标定，让水平 SGBM 沿行匹配。"
         % (best["resid"], disp_med, disp_spread)
     )
     return out
@@ -368,7 +367,7 @@ def main(argv: Optional[list] = None) -> int:
     if best is None:
         print("没拍到帧"); return 2
     os.makedirs(args.out, exist_ok=True)
-    left, right = best.left, best.right     # Picamera2 给的是 BGR888，直接用
+    left, right = best.left, best.right     # CapturedPair 两眼都是 OpenCV BGR，无需再换通道
 
     dx, dy = match_points(left, right, args.max_features)
     info = summarize(left, right, args.max_features, args.pixel_um)
