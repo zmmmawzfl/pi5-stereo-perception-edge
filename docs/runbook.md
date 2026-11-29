@@ -5,6 +5,8 @@
 
 > 当前实机是 Pi 5 + 双 IMX219 直连 Mac M2，已完成采集、JPEG、深度、浏览器和 ROS 2 验收。本文保留基础联调步骤；现用 640 配置与启动顺序见 [Host 手册 §3.3.1](https://github.com/zmmmawzfl/pi5-stereo-perception-host/blob/main/docs/runbook.md)。
 
+> **需要恢复 Mac 项目时**：Pi 上的私有快照保留了实机标定和未提交文件，GitHub clone 不含这些数据。先在 Pi 的快照目录执行 `sha256sum -c SHA256SUMS`，再按 [Host 恢复手册](https://github.com/zmmmawzfl/pi5-stereo-perception-host/blob/main/docs/mac_project_restore.md) 在 Mac 的空目录试解。
+
 ## 0. 一次性准备
 
 **Pi：**
