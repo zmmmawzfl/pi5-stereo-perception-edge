@@ -1,16 +1,16 @@
 # 双目 IMX219 基线支架
 
-![80 mm 支架](../docs/images/camera_mount_80.png)
+![80 mm 排线朝下支架](../docs/images/camera_mount_80_fpc_down.png)
 
-参数化基线支架，默认 80 mm，可导出 60/80/100 mm 三种 STL。它**不是万能外壳**：
-孔位、板厚、镜头中心偏移都要按你手头的模组实测后改参数。
+参数化基线支架，默认 80 mm。它**不是万能外壳**：孔位、板厚、镜头中心偏移都要按你手头的模组实测后改参数。
 
-当前版本（v4，2026-11-21）：板由 4 个 Ø6.5 立柱**架空 1.0 mm**，
+当前版本：**fpc_down**（2026-11-26 设计，2026-12-02 装机）：板相对 v4 转 90°、排线朝底板，
+立板下方开 16×3.5 过线斜槽；PCB 仍由 4 个 Ø6.5 立柱**架空 1.0 mm**，
 M2×8 机牙螺钉从正面穿过 PCB 与立柱，拧进**立板背面的六角螺母**，可反复拆装。
 
-> **当前该打哪个（2026-11-27 定）**：只打 **v4 默认件** `stl/camera_mount_b60.stl` / `b80.stl` / `b100.stl`
-> （排线朝左右两侧）。`fpc_down`（§10）、`stack`（§8）、`lid`（§9）都**先不打印** —— 它们要等 v4 实装、
-> 标定、链路跑通之后再验证；现在打新版只会多出一堆没验证过的件。
+> **当前该打哪个（2026-12-02 定）**：只打 **fpc_down 件** `stl/camera_mount_b80_fpc_down.stl`（§10，PETG）。
+> 旧 v4 默认件 `b60/b80/b100` 的 STL 已删除；`stack`（§8）与 `lid`（§9）是旧结构上的冻结变体，
+> 不再作为主线，也不再打印。
 
 ---
 
@@ -83,22 +83,18 @@ M2×8 机牙螺钉从正面穿过 PCB 与立柱，拧进**立板背面的六角�
 | `make_fpc_figure.py` | 重画 `../docs/images/camera_mount_80_fpc_down.png`（排线朝下版的剖面 + 正视） |
 | `make_fpc_views.py` | 重画 `../docs/images/camera_mount_80_fpc_down_dims.png`（带尺寸的孔位图：整体正视 + 单板正/背面 + 孔位表） |
 | `render_stl.py` | 无 X 的机器上出 STL 预览 PNG（z-buffer 光栅化，多零件可各自上色） |
-| `stl/camera_mount_b60.stl` | 60 mm 基线 |
-| `stl/camera_mount_b80.stl` | 80 mm 基线（默认） |
-| `stl/camera_mount_b100.stl` | 100 mm 基线 |
-| `stl/camera_mount_b80_stack.stl` | 80 mm 叠装版（+ 风扇立柱 + 叠装孔），见 §8 |
-| `stl/pi5_tray_b80.stl` | 80 mm 基线配套的 Pi 5 托盘，见 §8 |
-| `stl/camera_mount_b80_fpc_down.stl` | 80 mm 排线朝下版（板转 90° + 立板过线斜槽），见 §10 |
-| `stl/camera_mount_b80_lid.stl` | 80 mm 顶盖版（底板放大到 132×70 + 排线槽），见 §9 |
-| `stl/pi5_box_b80.stl` | 80 mm 基线配套的 Pi 5 盒子，见 §9 |
+| `stl/camera_mount_b80_fpc_down.stl` | **当前主线**：80 mm 排线朝下版（板转 90° + 立板过线斜槽），见 §10 |
+| `stl/camera_mount_b80_stack.stl` | 旧 v4 结构的 80 mm 叠装版（已冻结），见 §8 |
+| `stl/pi5_tray_b80.stl` | 旧 v4 结构配套的 Pi 5 托盘（已冻结），见 §8 |
+| `stl/camera_mount_b80_lid.stl` | 旧 v4 结构的顶盖版（已冻结），见 §9 |
+| `stl/pi5_box_b80.stl` | 旧 v4 结构配套的 Pi 5 盒子（已冻结），见 §9 |
 
 ```bash
-openscad -o stl/camera_mount_b80.stl -D baseline=80 camera_mount.scad
 openscad -o stl/camera_mount_b80_fpc_down.stl -D 'fpc_down=1' camera_mount.scad
 ```
 
-三份 STL 均为单一闭合网格（3944 三角面），包围盒 X 110/130/150、Y 38、Z 44 mm。
-`stack=0`（默认）导出的三角面与 `stl/camera_mount_b80.stl` 逐面相同，所以加叠装参数后**旧文件不用重导**。
+`fpc_down` 是单一闭合网格（4672 三角面），包围盒 130 × 38 × 44 mm。
+旧 v4 三件（3944 面，X 110/130/150）已从仓库删除；需要对照时用 `-D baseline=80` 现导。
 
 预览（本机没有 X，openscad 出不了 PNG）：
 
@@ -249,10 +245,10 @@ PCB 正面在 `y = +2.5`，立板背面在 `y = -6.0`，螺母槽从 `-4.05` 到
 ## 8. Pi 5 托盘 + 叠装（可选，独立 STL；已冻结）
 
 > **状态：备用件，暂缓集成（2026-11-22 用户指示）。**
-> 项目主线只用 §4 的独立相机支架（`stl/camera_mount_b80.stl`）。本节/§9 的集成件先冻结，
+> 项目主线只用 §4 的独立相机支架（当前 `stl/camera_mount_b80_fpc_down.stl`；旧 v4 三件已删）。本节/§9 的集成件先冻结，
 > 等「采集 → 传输 → 校正 → SGBM → 点云 → ROS 2」整条链路完全跑通后再回到这里。
 > `camera_mount.scad` 的 `stack=0、lid=0` 是默认值，所以独立支架的几何不受这两节影响
->（b60/b80/b100 三个 STL 用默认参数重导，3944 个三角面逐个相同）。
+>（旧 v4 三件已删；需要旧图时用 `-D fpc_down=0` 重导，3944 个三角面逐个相同）。
 
 
 ![Pi 5 托盘 + 相机条叠装的侧视示意：下面托盘放 Pi 5，上面是相机条，4 颗 M3×55 穿过立柱把两层夹住；风扇挂在相机条底面](../docs/images/stack_80_side.png)
@@ -306,7 +302,7 @@ openscad -o stl/camera_mount_b80_stack.stl -D stack=1 camera_mount.scad
   距 Pi 板面 8.4 mm、距相机条底板 6 mm 进风缝。
   代价：拆走相机后 Pi 就没风了。要让风扇留在托盘上，把 `camera_mount.scad` 的 `/* [Stack] */` 里那 4 个风扇立柱
   挪到 `pi_tray.scad` 的板顶面即可（立柱高要 ≥ 20 + Pi 板面 12.6 = 32.6，现有 40 mm 够）。
-- **叠装后三脚架 1/4-20 孔被托盘挡住**，够不到云台螺钉 —— 叠装是桌面/固定台形态；要上三脚架就拆回单条（`camera_mount_b80.stl`）。
+- **叠装后三脚架 1/4-20 孔被托盘挡住**，够不到云台螺钉 —— 叠装是桌面/固定台形态；要上三脚架就拆回单条（当前用 `camera_mount_b80_fpc_down.stl`）。
 - **Pi 孔位不对称**（孔距 58×49、离板边 3.5 → 相对板中心 x=−39/+19、y=±24.5），托盘只有一个正确朝向；
   走线想换边就改 `pi_flip=1` 重导一份（整板掉头 180°）。
 - 风扇按 40×40×20、孔距 32×32 写的；孔距不同改 `fan_hole`，厚度不同只影响螺钉长度（M3×35 = 风扇 20 + 立柱 6 + 底板里 9）。
@@ -315,10 +311,10 @@ openscad -o stl/camera_mount_b80_stack.stl -D stack=1 camera_mount.scad
 ## 9. Pi 5 盒子 + 相机当顶盖（2026-11-22，可选；已冻结）
 
 > **状态：备用件，暂缓集成（2026-11-22 用户指示）。**
-> 项目主线只用 §4 的独立相机支架（`stl/camera_mount_b80.stl`）。本节的盒子/顶盖先冻结（§8 同理），
+> 项目主线只用 §4 的独立相机支架（当前 `stl/camera_mount_b80_fpc_down.stl`；旧 v4 三件已删）。本节的盒子/顶盖先冻结（§8 同理），
 > 等「采集 → 传输 → 校正 → SGBM → 点云 → ROS 2」整条链路完全跑通后再回到这里。
-> 这些参数默认关（`lid=0`），所以独立支架的几何不受本节影响 —— b60/b80/b100 三个 STL
-> 用默认参数重导，3944 个三角面逐个相同。
+> 这些参数默认关（`lid=0`），所以独立支架的几何不受本节影响 —— 旧 v4 三件已删；需要旧图时用 `-D fpc_down=0` 重导
+>（3944 个三角面逐个相同；仅为历史复现）。
 
 
 ![Pi 5 盒子 + 相机顶盖的两个剖面：左边过 x=+59 看 M3×55 的路，右边过 x=-10 看 Pi 与风扇](../docs/images/pi5_box_80_section.png)
@@ -332,7 +328,7 @@ openscad -o stl/camera_mount_b80_stack.stl -D stack=1 camera_mount.scad
 ### 9.1 同一个文件出三种形态
 
 ```bash
-openscad -o stl/camera_mount_b80.stl                                   camera_mount.scad   # ① 独立支架
+openscad -o stl/camera_mount_b80.stl -D 'fpc_down=0'                                   camera_mount.scad   # ① 旧 v4 独立支架（历史；文件已删，需要时重导）
 openscad -o stl/camera_mount_b80_stack.stl -D stack=1                  camera_mount.scad   # ② 叠装相机条 + pi5_tray_b80.stl
 openscad -o stl/camera_mount_b80_lid.stl   -D lid=1                     camera_mount.scad   # ③ 盒子顶盖 + pi5_box_b80.stl
 openscad -o stl/pi5_box_b80.stl                                         pi_box.scad
@@ -408,8 +404,7 @@ openscad -o stl/pi5_box_b80.stl                                         pi_box.s
 
 ## 10. 排线朝下 + 立板过线槽（2026-11-26，Pi 放支架背面用）
 
-> **状态（2026-11-27）**：设计、STL（4672 三角面）、示意图、射线法校验都做完了，但**用户决定先不打印** ——
-> 先用 v4 把「采集 → 传输 → 校正 → SGBM → 点云 → ROS 2」跑通。这一版留着，等 Pi 真要放到支架背面时再打。
+> **状态（2026-12-02）**：用户已装上新版 PETG `fpc_down` 件，旧 v4 支架退役。下一步是不带 `--rotate` 重标 640 与 1640（§10.4）。
 
 ![排线朝下版：左边是单台相机的剖面，右边是板转 90° 后的正视](../docs/images/camera_mount_80_fpc_down.png)
 
@@ -496,12 +491,13 @@ openscad -o stl/camera_mount_b80_fpc_down.stl -D 'fpc_down=1' camera_mount.scad
 
 ### 10.4 代价 / 边界（要知道的）
 
-- **画面会转 90°**：板转 90°，图像也转 90°。两只相机**同向转**（不是镜像），校正能把它吸收掉，
-  但**必须重新标定**（旧 `stereo_calib.npz` 不能用），而且 SGBM 的行对齐要在校正之后才成立 ——
-  看原始图会觉得别扭，这是正常的。
-  2026-11-28 实测：同一批 20 对按 `--rotate 90` 标定得 baseline **82.79 mm**、f **1339 px**、RMS **2.63 px**，
-  校正后同名点竖直残差中位 **2.11 px**；`pc/pipeline.py` 会按 npz 里的 `rotation_deg` 自动转，不用手工改代码。
-  也就是说**这条路是通的**，代价只是每次标定和跑图都要带上角度。
+- **画面方向：软件不转（rotation 0）**：板相对 v4 转了 90°，图像里的基线已经横过来；
+  v4 时代的 `--rotate 90` 是补 v4 的竖装，fpc_down 再加 90° 会把画面转回竖的。
+  旧 `stereo_calib*.npz` 只对应 v4 + 90°，**不能用于新件**；必须用不带 `--rotate` 的命令重标 640 与 1640，
+  让新 npz 的 `rotation_deg=0`。
+  2026-11-28 曾按 `--rotate 90` 标过 fpc_down（baseline **82.79 mm**、f **1339 px**、RMS **2.63 px**、
+  残差 **2.11 px**），方向与后来装机结论相反，只作历史记录，不要沿用。
+  `pc/pipeline.py` 会按 npz 里的 `rotation_deg` 自动转，不需要改代码。
 - **加强筋压低**：为了给螺母槽和斜槽让位，侧筋顶部从 z≤26 压到 z≤15（`gusset_top`），刚度略降；
   桌面用没问题，别当提手。
 - **`fpc_down` 与 `lid` 互斥**：顶盖版（§9）的两条排线槽是按「排线朝左右两侧」挖的，同时开会不匹配，

@@ -142,7 +142,7 @@ rpicam-still --camera 0 --width 640 --height 480 --nopreview -t 500 -o /tmp/cam0
 rpicam-still --camera 1 --width 640 --height 480 --nopreview -t 500 -o /tmp/cam1.jpg
 ```
 
-相机已装在 v4 支架上、标定也已完成（2026-11-27/28）。**换支架、动过镜头或拆装模组后必须重跑**
+相机已装到 fpc_down 支架（2026-12-02 换件）；v4 的旧标定已失效。**换支架、动过镜头或拆装模组后必须重跑**
 `python -m pi.tools.rig_check` 与标定，不能沿用旧 npz。
 装配体检与采标定板（主机端标定见 Host 仓库 `docs/calibration_capture.md`）：
 
@@ -150,9 +150,9 @@ rpicam-still --camera 1 --width 640 --height 480 --nopreview -t 500 -o /tmp/cam1
 # 装配体检：用画面里的棋盘/纹理判基线轴、装反、并反推基线长度
 .venv/bin/python -m pi.tools.rig_check --width 1640 --height 1232 --fps 15 --frames 20 --ignore-skew
 
-# 采标定板：当拍当验，覆盖 8/9 格且棋盘占宽 ≥35% 才收工；v4 支架必须带 --rotate 90
+# 采标定板：当拍当验，覆盖 8/9 格且棋盘占宽 ≥35% 才收工；fpc_down 不要 --rotate
 .venv/bin/python -m pi.tools.capture_calib \
-    --out data/recordings/calib_board --target 20 --min-cells 8 --min-fill 0.35 --rotate 90
+    --out data/recordings/calib_board --target 20 --min-cells 8 --min-fill 0.35
 ```
 
 ### 6.4 时间戳基线

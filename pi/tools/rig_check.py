@@ -251,8 +251,8 @@ def summarize(left: np.ndarray, right: np.ndarray, max_features: int = 4000,
     out["verdict"] = "baseline_along_y"
     out["message"] = (
         "极线对齐（x 方向离散 %.1f px），但视差沿 **y** 铺开（中位 %.2f px、离散 %.2f px）——"
-        "这是基线相对两眼原图的方向，转动整机不会改变它。保留当前 v4 装配时，采集保存原图，"
-        "标定时用 --rotate 90，运行时使用这份带旋转记录的标定，让水平 SGBM 沿行匹配。"
+        "这是基线相对两眼原图的方向，转动整机不会改变它。当前 fpc_down 件正常应沿 x；"
+        "若沿 y，说明模组没转到位/装歪，按 13.25 mm 边横放重装。只有旧 v4 支架才用 --rotate 90 兼容。"
         % (best["resid"], disp_med, disp_spread)
     )
     return out
