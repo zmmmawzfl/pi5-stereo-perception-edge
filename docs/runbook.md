@@ -3,9 +3,7 @@
 按顺序做四件事：**最短链路 → 标定 → 在线处理 → 离线复算**。
 每一步都有明确的"看到什么才算通"。
 
-> 当前实机是 Pi 5 + 双 IMX219 直连 Mac M2，已完成采集、JPEG、深度、浏览器和 ROS 2 验收。现用 640 推流见[本手册 §3](#pi640-send)；同时看二维与 ROS 点云请按 [Host 共享节点与回环 bridge](https://github.com/zmmmawzfl/pi5-stereo-perception-host/blob/main/docs/ros2_foxglove.md#mac-start) 操作，不再起独立在线预览进程。
-
-> **需要恢复 Mac 项目时**：Pi 上的私有快照保留了实机标定和未提交文件，GitHub clone 不含这些数据。先在 Pi 的快照目录执行 `sha256sum -c SHA256SUMS`，再按 [Host 恢复手册](https://github.com/zmmmawzfl/pi5-stereo-perception-host/blob/main/docs/mac_project_restore.md) 在 Mac 的空目录试解。
+> 当前实机是 Pi 5 + 双 IMX219 直连 Mac M2，已完成采集、JPEG、深度、浏览器和 ROS 2 验收。现用 640 推流见[本手册 §3](#pi640-send)；同时看二维与 ROS 点云请按 [Host 共享节点与回环 bridge](https://github.com/zmmmawzfl/pi5-stereo-perception-host/blob/main/docs/ROS2.md) 操作，不再起独立在线预览进程。
 
 ## 0. 一次性准备
 
@@ -25,7 +23,7 @@ ping <PI_IP>                    # 先确认二层可达
 python -c "import cv2, zmq; print(cv2.__version__)"
 ```
 
-**macOS PC：** 现役 Mac 用原生 robostack Humble 运行共享预览和 ROS 节点，见 [Host 原生安装手册](https://github.com/zmmmawzfl/pi5-stereo-perception-host/blob/main/docs/ros2_macos.md)。单独做视觉处理可用 Host 视觉 venv；Docker 是备选，不是必须同时运行的服务。
+**macOS PC：** 现役 Mac 用原生 robostack Humble 运行共享预览和 ROS 节点，见 [Host 安装与运行](https://github.com/zmmmawzfl/pi5-stereo-perception-host/blob/main/docs/SETUP.md#ros-2)。单独做视觉处理可用 Host 视觉 venv；Docker 是备选，不是必须同时运行的服务。
 
 **端口：** Pi 绑定 `5555`（视频帧）和 `5556`（时间戳旁路）。两端防火墙都要放行 TCP 5555/5556。
 PC 是客户端（SUB connect），不需要开放入站。Docker 里访问宿主机用
@@ -136,7 +134,7 @@ python -m pc.calib.cli inspect --calib data/calib/stereo_calib.npz
 
 ## 3. 在线联动：v4 640 主线
 
-先在 Mac 启动[共享节点](https://github.com/zmmmawzfl/pi5-stereo-perception-host/blob/main/docs/ros2_foxglove.md#mac-start)接收，再从 Pi 仓库目录执行（只启动一个采集服务）：
+先在 Mac 启动[共享节点](https://github.com/zmmmawzfl/pi5-stereo-perception-host/blob/main/docs/ROS2.md)接收，再从 Pi 仓库目录执行（只启动一个采集服务）：
 
 ```bash
 .venv/bin/python -m pi.service --backend picamera2 --config configs/pi_stream640.yaml
@@ -231,7 +229,7 @@ python -m pc.receive.live --replay-root data/recordings/day1 \
     --calib data/calib/stereo_calib.npz --out runs/live --save-cloud-every 10
 ```
 
-旧 v4 的实时 640 档使用与 640 对应的 90° 标定。两个终端的环境和显示机步骤见 [Host 手册](https://github.com/zmmmawzfl/pi5-stereo-perception-host/blob/main/docs/ros2_foxglove.md)；以下在 Host 仓库中运行：
+旧 v4 的实时 640 档使用与 640 对应的 90° 标定。两个终端的环境和显示机步骤见 [Host 手册](https://github.com/zmmmawzfl/pi5-stereo-perception-host/blob/main/docs/ROS2.md)；以下在 Host 仓库中运行：
 
 ```bash
 source /opt/ros/humble/setup.bash  # 仅 Linux；现役 Mac 激活 robostack ros
