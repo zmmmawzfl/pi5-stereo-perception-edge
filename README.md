@@ -189,6 +189,11 @@ python -m pc.receive.record_pairs \
 左右各一个采集线程，主线程按 `SensorTimestamp` 选最近一对。实测 15.0 fps、0 drop、skew 中位 <0.1 ms。
 静态采集仍可用 `configs/pi_stream640.yaml`（门限 1000 ms）。
 
+IMX219 mode 4（1640×1232 全视场 2×2）规格支持 0.1–40 fps，30 fps 不是硬件上限。
+`configs/pi_stream640_live30.yaml` 是 30 fps 实验档：10 s 实测 301 对、30.0 fps、0 drop、
+skew 中位 0.019 ms。但它把曝光预算从 66.7 ms 压到 33.3 ms，低光墙（实测 0.35 lux）
+会更暗；Host 侧也来不及处理 30 fps（Mac 单帧 48–52 ms），不要把它当默认交付档。
+
 两条与“归因”有关的实现细节：
 
 - **推流默认在工作线程里编码+发送**（`stream.publish_threaded: true`，队列 `publish_queue: 2`）。
