@@ -1,0 +1,23 @@
+# 40 fps 实验档（2026-12-05）：IMX219 mode 4 标称上限 40 fps。
+# 只验证采集上限；40 fps 曝光预算 25 ms，低光噪声更大。
+camera:
+  backend: picamera2
+  width: 1640
+  height: 1232
+  fps: 40
+  max_skew_ms: 10
+  buffer_count: 3
+
+sync:
+  enabled: true
+  kp: 0.05
+  min_frame_us: 24000
+  max_frame_us: 26000
+
+stream:
+  transport: zmq
+  endpoint: tcp://0.0.0.0:5555
+  encoding: jpeg
+  jpeg_quality: 90
+  width: 640
+  height: 480
