@@ -7,6 +7,8 @@
 过线斜槽 16 宽、前口 z=10.5..14、后口 z=8..11.5、底板 z=0..8。
 改设计时这里要跟着改。只依赖 Pillow + Noto Sans CJK。
 """
+from pathlib import Path
+
 from PIL import Image, ImageDraw, ImageFont
 
 SS = 2
@@ -237,6 +239,7 @@ for n, t in leg:
     ly += 32
 
 img = img.resize((W, H), Image.LANCZOS)
-out = "/home/chenai/桌面/深度/raspberry-pi/docs/images/camera_mount_80_fpc_down.png"
+out = Path(__file__).resolve().parents[1] / "docs" / "images" / "camera_mount_80_fpc_down.png"
+out.parent.mkdir(parents=True, exist_ok=True)
 img.save(out)
 print("wrote", out)
