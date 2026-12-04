@@ -1,5 +1,5 @@
-# 30 fps 实验档（2026-12-04）：IMX219 mode 4 1640x1232 2x2 支持 0.1-40 fps。
-# 只用于验证 30 fps 采集/配对；低光下曝光预算从 66.7 ms 降到 33.3 ms，噪声会变大。
+# 30 fps 实验档（保留给 A/B）；默认档见 pi_stream640_live.yaml。
+# IMX219 mode 4 1640x1232 2x2 支持 0.1-40 fps。
 camera:
   backend: picamera2
   width: 1640

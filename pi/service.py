@@ -142,6 +142,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap.add_argument("--awb-gains", default=None, metavar="R,B",
                     help="固定白平衡增益（如 1.19,2.08）；不给则两台相机各跑各的 AWB")
     args = ap.parse_args(argv)
+    if args.config is None:
+        default_cfg = Path("configs/pi_stream640_live.yaml")
+        if default_cfg.is_file():
+            args.config = str(default_cfg)
 
     overrides = {}
     if args.backend:

@@ -132,47 +132,34 @@ python -m pc.calib.cli inspect --calib data/calib/stereo_calib.npz
 
 <a name="pi640-send"></a>
 
-## 3. 在线联动：v4 640 主线
+## 3. 在线联动：30 fps 默认档
 
-先在 Mac 启动[共享节点](https://github.com/zmmmawzfl/pi5-stereo-perception-host/blob/main/docs/ROS2.md)接收，再从 Pi 仓库目录执行（只启动一个采集服务）：
+先在 Mac 启动接收端，再从 Pi 仓库目录启动采集。两边默认就是 640×480 / 30 fps，不需要参数：
 
 ```bash
-.venv/bin/python -m pi.service --backend picamera2 --config configs/pi_stream640.yaml
+# Mac
+python -m pc.receive.live
+
+# Pi
+.venv/bin/python -m pi.service
 ```
 
-主线在 1640×1232 全视场采集、缩到 640×480 后才 JPEG 推流，沿用旧 v4 匹配的 640 标定。`camera.fps: 15` 是配置值，不是实收对数或 ROS 发布率；不要用传感器原生裁切 640 替代这个缩放。
+Pi 在 1640×1232 全视场采集，缩到 640×480 后 JPEG 推流；`camera.fps: 30` 是采集配置，Host 的 `summary.json` 才是端到端读数。30 fps 档实测 601 对 / 20 s、0 drop、skew 中位 0.018 ms。
 
-**可选采集档（2026-11-29 实机 20 秒对照）**：下面两档只改 `camera.fps` 和 `sync.min/max_frame_us`（标称周期 ±2 ms），采集尺寸、640 推流、q90、`max_skew_ms: 1000` 和 ±300 µs 调节步长都与主线一致（`tests/test_stream640_profiles.py`）。它们不是默认启动命令，日志里仍要按小节的读数口径看实际值。
+要换档位：
 
 ```bash
-.venv/bin/python -m pi.service --backend picamera2 --config configs/pi_stream640_18.yaml
-.venv/bin/python -m pi.service --backend picamera2 --config configs/pi_stream640_sync15.yaml
+# 弱光退回 15 fps
+.venv/bin/python -m pi.service --config configs/pi_stream640.yaml
+
+# 40 fps 实验（曝光 25 ms，画面更暗）
+.venv/bin/python -m pi.service --config configs/pi_stream640_live40.yaml
 ```
 
-| 配置（Pi 5，同一场景、20 s） | 实收对数 | 帧周期 | 曝光差绝对值中位 | p90 | 最大 | 丢弃 |
-|---|---:|---|---:|---:|---:|---:|
-| `pi_stream640.yaml`（主线 15） | 302（15.1 对/s） | 恒 40000 µs | 25.3 ms | — | 80.8 ms | 0 |
-| `pi_stream640_18.yaml`（18） | 361（18.1 对/s） | 55256–55553 µs | 16.9 ms | 59.0 ms | 67.8 ms | 0 |
-| `pi_stream640_sync15.yaml`（限幅 15） | 301（15.0 对/s） | 66367–66660 µs | 27.3 ms | 62.5 ms | 69.5 ms | 0 |
-
-三档 `get_throttled` 均为 0x0、每个相机 `test_pattern=0`。18Hz 档在这 20 秒内能稳定发完不丢帧，但曝光差分布和另外两档不同，**不能**由帧率、放行率或这组 skew 推断运动同步变好；`max_skew_ms` 是放行阈值，不是同步精度。要测运动精度得另做带真值运动的实验。
-
-**可选 q95 对照**：停掉上一轮后，用同一条 Pi 命令追加 `--jpeg-quality 95`；不加时沿用[主线配置](../configs/pi_stream640.yaml)的 **q90**。该参数只覆盖本次 JPEG 推流，合法值 1–100，不用于 `raw_bgr8`，不改 YAML、帧率或视场。q95 通常少一些压缩痕迹，也可能增加编码负载和每帧字节数，并不保证深度更准。对照时保持机位、照明、配置和接收端相同，可用 `--out` 给两次运行各写一份统计，比较 `report.publisher.avg_kb`、发送队列丢弃、Host 配对缺号与同场景深度，而不只看画面是否更清晰。
-
-例如，已停主线且 Host 已就绪时，单独跑一轮 q95；要复测 q90 则省略质量参数，并换一个输出文件名：
+Host 只有两种用法，二选一：ROS 用共享节点（§7），不要同时再起 `pc.receive.live`；只看二维或落盘才用 `live`。`live` 默认已开 3 路 pipeline、异步点云和 10 Hz 预览；要改输出目录加 `--out`，要关预览加 `--preview-port 0`。
 
 ```bash
-.venv/bin/python -m pi.service --backend picamera2 --config configs/pi_stream640.yaml \
-    --jpeg-quality 95 --duration 30 --out "runs/q95-$(date +%Y%m%d-%H%M%S).json"
-```
-
-**Host 两种用法择一：** 共享节点以 `--preview-port 8080 --publish-hz 10` 在一次订阅/计算后同时供预览和 ROS（§7）。若不需要 ROS、只看二维或要落盘，才在 Host 仓库**单独**运行独立工具，例如：
-
-```bash
-python -m pc.receive.live --endpoint tcp://10.42.0.1:5555 \
-    --calib data/calib/stereo_calib_640.npz --config configs/pc640.yaml \
-    --out "runs/live-$(date +%Y%m%d-%H%M%S)" --save-every 30 \
-    --preview-host 127.0.0.1 --preview-port 8080
+python -m pc.receive.live --out "runs/live-$(date +%Y%m%d-%H%M%S)"
 ```
 
 独立工具每帧输出一行 `[live] pair=... objects=... total=...ms`，并在 `--out` 目录写：

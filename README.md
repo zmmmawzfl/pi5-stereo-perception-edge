@@ -4,11 +4,12 @@
 
 ## 现在是什么状态
 
-- 1640×1232 全视场、2×2 合并，15 fps 默认；30/40 fps 也能采，但 Host 单管线只有约 17–20 fps。
-- 线程采集 + 最近帧配对，15 fps 0 drop，skew 中位小于 0.1 ms。
-- 推流前用 `INTER_AREA` 缩到 640×480；640 JPEG q90 约 48.7 KB/帧。
+- 1640×1232 全视场、2×2 合并，**30 fps 默认**；40 fps 也能采，但 Host 端到端还没跟上。
+- 线程采集 + 最近帧配对，30 fps 0 drop，skew 中位小于 0.1 ms。
+- 推流前用 `INTER_AREA` 缩到 640×480；640 JPEG q90 约 24–33 KB/帧。
 - fpc_down 支架，rotation 0；标定在 Host 上做。
 - 低光是硬限制：0.35 lux 的墙只有约 10% 有效深度。
+- 3.0 GHz 超频 + 主动散热；20 s 30 fps 探针约 65.3°C，`throttled=0x0`。
 
 ## 硬件
 
@@ -58,12 +59,11 @@ python -m pi.tools.capture_calib \
 ## 推流
 
 ```bash
-# 15 fps 默认
-python -m pi.service --config configs/pi_stream640_live.yaml --backend picamera2
+# 默认 30 fps，不需要参数
+python -m pi.service
 
-# 30 / 40 fps 实验
-python -m pi.service --config configs/pi_stream640_live30.yaml --backend picamera2
-python -m pi.service --config configs/pi_stream640_live40.yaml --backend picamera2
+# 40 fps 实验（低光明显更暗）
+python -m pi.service --config configs/pi_stream640_live40.yaml
 ```
 
 Host 先起接收端，再起 Pi；PUB/SUB 不保留历史。端口 5555 是帧，5556 是时间戳旁路。
@@ -72,8 +72,8 @@ Host 先起接收端，再起 Pi；PUB/SUB 不保留历史。端口 5555 是帧�
 
 | 配置 | 用途 |
 |---|---|
-| `configs/pi_stream640_live.yaml` | 15 fps、30 ms 配对门限，默认 |
-| `configs/pi_stream640_live30.yaml` | 30 fps，曝光约 33 ms |
+| `configs/pi_stream640_live.yaml` | 30 fps、20 ms 配对门限，默认 |
+| `configs/pi_stream640_live30.yaml` | 30 fps A/B 副本 |
 | `configs/pi_stream640_live40.yaml` | 40 fps，曝光约 25 ms，低光更暗 |
 | `configs/pi_stream640.yaml` | 更保守的 15 fps 基线 |
 
@@ -82,17 +82,18 @@ Host 先起接收端，再起 Pi；PUB/SUB 不保留历史。端口 5555 是帧�
 | 档位 | 结果 |
 |---|---|
 | 15 fps | 451/451 对，15.0 fps，0 drop，skew -0.022 ms |
-| 30 fps | 301 对 / 10 s，30.0 fps，0 drop，skew 0.019 ms |
+| 30 fps 默认 | 601 对 / 20 s，30.0 fps，0 drop，skew 中位 0.018 ms，周期 33332 µs |
 | 40 fps | 400 对 / 10 s，40.0 fps，0 drop，skew -0.087 ms |
-| 640 JPEG | 15 fps 约 48.7 KB/帧；40 fps 约 32.2 KB/帧 |
+| 640 JPEG | 30 fps 约 24–33 KB/帧；40 fps 约 32.2 KB/帧 |
 | 链路 | 千兆 TCP 943 Mbps；raw BGR 30 fps 约 590 Mbps |
 
 这些是采集和传输数字，不代表 Host 端到端帧率或深度精度。
 
 ## 已知限制
 
-- 40 fps 曝光只有 25 ms，低光噪声明显；默认仍用 15 fps。
+- 40 fps 曝光只有 25 ms，低光噪声明显；默认用 30 fps，弱光场景可以退回 15 fps。
 - 两路相机没有硬件触发，靠时间戳配对；运动场景的残余时差要靠 Host 端测量。
+- 风扇曲线写在 `/boot/firmware/config.txt`，改完要重启；旧备份是 `config.txt.bak-20261205`。
 - raw BGR 带宽高，只用于离线 A/B；生产默认 JPEG。
 - 换镜头、换支架、动过相机后必须重标；旧标定不能继续用。
 
