@@ -1,72 +1,90 @@
 # Pi 5 Stereo Perception — Edge
 
-双 IMX219 的边缘采集端：负责相机、时间戳配对、缩放、JPEG 编码和 ZMQ 推流。深度、点云和 ROS 2 在 Host 端做。
+双 IMX219 的边缘采集端：负责相机、时间戳配对、缩放、JPEG 编码和 ZMQ 推流。深度、点云和 ROS 2 在 Host 端完成。
 
-## 现在是什么状态
+![Raspberry Pi 5](https://img.shields.io/badge/Raspberry%20Pi-5-C51A4A?logo=raspberrypi&logoColor=white)
+![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)
 
-- 1640×1232 全视场、2×2 合并，**30 fps 默认**；40 fps 也能采，但 Host 端到端还没跟上。
-- 线程采集 + 最近帧配对，30 fps 0 drop，skew 中位小于 0.1 ms。
-- 推流前用 `INTER_AREA` 缩到 640×480；640 JPEG q90 约 24–33 KB/帧。
-- fpc_down 支架，rotation 0；标定在 Host 上做。
-- 低光是硬限制：0.35 lux 的墙只有约 10% 有效深度。
-- 3.0 GHz 超频 + 主动散热；20 s 30 fps 探针约 65.3°C，`throttled=0x0`。
+## 功能
+
+- 双 IMX219 同步采集，按时间戳选最近帧配对；
+- 1640×1232 全视场 2×2 合并，推流前缩到 640×480；
+- JPEG 编码 + ZMQ 发布；
+- 棋盘格采集、装配体检、录制和诊断工具；
+- 可选 15 / 30 / 40 fps 配置。
+
+## 架构
+
+```text
+双 IMX219
+   │  CSI
+   ▼
+Raspberry Pi 5 (本仓库)
+  采集 → 配对 → 缩放 → JPEG → ZMQ
+   │
+   ▼
+Host：校正、SGBM、点云、ROS 2
+```
+
+Host 仓库：[pi5-stereo-perception-host](https://github.com/zmmmawzfl/pi5-stereo-perception-host)。
 
 ## 硬件
 
-- Raspberry Pi 5，27 W 官方电源；`vcgencmd get_throttled` 应为 `0x0`。
-- 两路 IMX219，fpc_down 支架，光心距约 80 mm，刚性固定。
-- 千兆有线到 Mac；Pi 地址 `10.42.0.1`，Mac `10.42.0.190`。
-- IMX219 的 1640×1232 是 2×2 合并全视场模式，支持 0.1–40 fps；原生 640×480 是中心裁切，视场只有约 39%，不要用它采集。
+- Raspberry Pi 5，建议 27 W 官方电源；
+- 两路 IMX219，80 mm 基线刚性支架；
+- 千兆有线连接到 Host；
+- 主动散热，避免长时间推流降频。
 
-`hardware/` 里有支架 STL 和装配说明；换支架要重新标定，不要沿用旧 npz。
+IMX219 的 1640×1232 是 2×2 合并全视场模式，支持宽帧率范围；原生 640×480 是中心裁切，视场明显变窄，不建议用它采集。
 
-两路 IMX219 的颜色顺序在采集端已经校正；如果 Host 预览红蓝反了，先查点云的 packed-rgb 解包，不要改相机。
+`hardware/` 包含支架 STL、装配说明和尺寸图。换支架、换镜头或动过相机后必须重新标定。
 
 ## 安装
 
 ```bash
-cd ~/桌面/深度/raspberry-pi
+git clone https://github.com/zmmmawzfl/pi5-stereo-perception-edge.git
+cd pi5-stereo-perception-edge
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 python -m unittest discover -s tests -t .
 ```
 
-没有相机时先用合成后端：
+没有相机时可用合成后端：
 
 ```bash
-python -m pi.service --backend synthetic --config configs/pi_synthetic.yaml
+python -m pi.service --backend synthetic
 ```
 
-## 真实相机
+## 相机检查与标定采集
 
 ```bash
 rpicam-still -n --width 1640 --height 1232 --timeout 1000 -o /tmp/left.jpg
 python -m pi.tools.rig_check --out runs/rig_check
 ```
 
-`rig_check` 看基线方向、是否装反、反推基线长度；判读见 [docs/rig_check.md](docs/rig_check.md)。
+`rig_check` 检查基线方向、是否装反，并可反推基线长度；判读见 [装配体检](docs/rig_check.md)。
 
-采标定板：
+采集标定板：
 
 ```bash
 python -m pi.tools.capture_calib \
   --out data/recordings/calib_board --target 20 --attempts 600
 ```
 
-当前 fpc_down 不要加 `--rotate`；旧 v4 竖基线才用 90°。拍完把目录交给 Host 标定，见 Host 的 [标定文档](https://github.com/zmmmawzfl/pi5-stereo-perception-host/blob/main/docs/calibration_capture.md)。
+当前 fpc_down 支架不需要 `--rotate`；旧 v4 竖基线才使用 90°。采集完成后把目录交给 Host 标定，流程见 Host 的 [标定文档](https://github.com/zmmmawzfl/pi5-stereo-perception-host/blob/main/docs/calibration_capture.md)。
 
 ## 推流
 
 ```bash
-# 默认 30 fps，不需要参数
+# 默认 30 fps
 python -m pi.service
 
-# 40 fps 实验（低光明显更暗）
+# 40 fps 实验档：曝光约 25 ms，低光更暗
 python -m pi.service --config configs/pi_stream640_live40.yaml
 ```
 
-Host 先起接收端，再起 Pi；PUB/SUB 不保留历史。端口 5555 是帧，5556 是时间戳旁路。
+Host 先起订阅端，再起 Edge；PUB/SUB 不保留历史。默认帧端口 5555，时间戳旁路 5556。
 
 常用配置：
 
@@ -77,25 +95,25 @@ Host 先起接收端，再起 Pi；PUB/SUB 不保留历史。端口 5555 是帧�
 | `configs/pi_stream640_live40.yaml` | 40 fps，曝光约 25 ms，低光更暗 |
 | `configs/pi_stream640.yaml` | 更保守的 15 fps 基线 |
 
-## 当前实测
+## 参考性能
+
+以下为 Raspberry Pi 5、双 IMX219、30 fps 输入下的参考值；不同散热、存储和网络环境会有差异。
 
 | 档位 | 结果 |
 |---|---|
-| 15 fps | 451/451 对，15.0 fps，0 drop，skew -0.022 ms |
-| 30 fps 默认 | 601 对 / 20 s，30.0 fps，0 drop，skew 中位 0.018 ms，周期 33332 µs |
-| 40 fps | 400 对 / 10 s，40.0 fps，0 drop，skew -0.087 ms |
-| 640 JPEG | 30 fps 约 24–33 KB/帧；40 fps 约 32.2 KB/帧 |
-| 链路 | 千兆 TCP 943 Mbps；raw BGR 30 fps 约 590 Mbps |
+| 15 fps | 0 drop，skew 约 -0.02 ms |
+| 30 fps | 0 drop，skew 中位小于 0.1 ms，周期约 33.3 ms |
+| 40 fps | 0 drop，skew 约 -0.09 ms |
+| 640 JPEG | 30 fps 约 24–33 KB/帧 |
 
-这些是采集和传输数字，不代表 Host 端到端帧率或深度精度。
+这些是采集和传输指标，不代表 Host 端到端帧率或深度精度。
 
 ## 已知限制
 
-- 40 fps 曝光只有 25 ms，低光噪声明显；默认用 30 fps，弱光场景可以退回 15 fps。
-- 两路相机没有硬件触发，靠时间戳配对；运动场景的残余时差要靠 Host 端测量。
-- 风扇曲线写在 `/boot/firmware/config.txt`，改完要重启；旧备份是 `config.txt.bak-20261205`。
+- 两路相机没有硬件触发，依赖时间戳配对；快速运动场景仍有残余时差。
+- 40 fps 曝光预算只有约 25 ms，低光噪声明显；默认 30 fps，弱光可退回 15 fps。
 - raw BGR 带宽高，只用于离线 A/B；生产默认 JPEG。
-- 换镜头、换支架、动过相机后必须重标；旧标定不能继续用。
+- 更换镜头、支架或相机位置后必须重新标定。
 
 ## 文档
 

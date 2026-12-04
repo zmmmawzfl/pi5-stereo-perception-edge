@@ -3,7 +3,7 @@
 按顺序做四件事：**最短链路 → 标定 → 在线处理 → 离线复算**。
 每一步都有明确的"看到什么才算通"。
 
-> 当前实机是 Pi 5 + 双 IMX219 直连 Mac M2，已完成采集、JPEG、深度、浏览器和 ROS 2 验收。现用 640 推流见[本手册 §3](#pi640-send)；同时看二维与 ROS 点云请按 [Host 共享节点与回环 bridge](https://github.com/zmmmawzfl/pi5-stereo-perception-host/blob/main/docs/ROS2.md) 操作，不再起独立在线预览进程。
+> 参考硬件为 Pi 5 + 双 IMX219，Host 负责校正、SGBM、点云和 ROS 2。640 推流见[本手册 §3](#pi640-send)；同时看二维与 ROS 点云请按 [Host 共享节点与回环 bridge](https://github.com/zmmmawzfl/pi5-stereo-perception-host/blob/main/docs/ROS2.md) 操作，不再起独立在线预览进程。
 
 ## 0. 一次性准备
 
@@ -23,7 +23,7 @@ ping <PI_IP>                    # 先确认二层可达
 python -c "import cv2, zmq; print(cv2.__version__)"
 ```
 
-**macOS PC：** 现役 Mac 用原生 robostack Humble 运行共享预览和 ROS 节点，见 [Host 安装与运行](https://github.com/zmmmawzfl/pi5-stereo-perception-host/blob/main/docs/SETUP.md#ros-2)。单独做视觉处理可用 Host 视觉 venv；Docker 是备选，不是必须同时运行的服务。
+**Host：** macOS 可用原生 robostack Humble 运行共享预览和 ROS 节点，见 [Host 安装与运行](https://github.com/zmmmawzfl/pi5-stereo-perception-host/blob/main/docs/SETUP.md#ros-2)。单独做视觉处理可用 Host 视觉 venv；Docker 是备选，不是必须同时运行的服务。
 
 **端口：** Pi 绑定 `5555`（视频帧）和 `5556`（时间戳旁路）。两端防火墙都要放行 TCP 5555/5556。
 PC 是客户端（SUB connect），不需要开放入站。Docker 里访问宿主机用
@@ -219,9 +219,9 @@ python -m pc.receive.live --replay-root data/recordings/day1 \
 旧 v4 的实时 640 档使用与 640 对应的 90° 标定。两个终端的环境和显示机步骤见 [Host 手册](https://github.com/zmmmawzfl/pi5-stereo-perception-host/blob/main/docs/ROS2.md)；以下在 Host 仓库中运行：
 
 ```bash
-source /opt/ros/humble/setup.bash  # 仅 Linux；现役 Mac 激活 robostack ros
+source /opt/ros/humble/setup.bash  # 仅 Linux；macOS 激活 robostack ros
 python -m pc.ros2.pointcloud_node --config configs/pc640.yaml --calib data/calib/stereo_calib_640.npz \
-    --endpoint tcp://10.42.0.1:5555 --publish-hz 10 --cloud-colors packed-rgb --preview-port 8080
+    --endpoint tcp://<EDGE_IP>:5555 --publish-hz 10 --cloud-colors packed-rgb --preview-port 8080
 # 另一 ROS 终端；只监听回环。SDK 客户端连 18765，Studio 1.87 通过只读中继连 18766
 ros2 run foxglove_bridge foxglove_bridge --ros-args -p address:=127.0.0.1 -p port:=18765
 ```
