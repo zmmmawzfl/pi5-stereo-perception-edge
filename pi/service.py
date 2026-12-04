@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Optional
 
 from pi.capture.base import CapturedPair
+from pi.capture.picamera2_backend import FrameSkewError
 from pi.capture.factory import build_backend
 from pi.diagnostics import decode_throttled, read_throttled
 from pi.stream.publisher import build_publisher
@@ -63,7 +64,13 @@ class PiService:
         last_report = t_start
         try:
             while not self._stop:
-                pair = self.backend.read(strict=False)
+                try:
+                    pair = self.backend.read(strict=False)
+                except FrameSkewError as exc:
+                    # 采集线程短暂超时/异常不能让整个服务退出；保留日志并重试。
+                    print(f"[pi] 采集暂不可用: {exc}", flush=True)
+                    time.sleep(0.05)
+                    continue
                 if pair is None:
                     break
                 self.stats["skew_ms"].append(pair.ts_diff_ns / 1e6)

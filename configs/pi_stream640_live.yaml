@@ -1,0 +1,27 @@
+# 动态实时档（2026-12-04）：1640×1232@15 采集，左右线程各取各的帧，
+# 主线程按 SensorTimestamp 选最近一对；推流前缩到 640×480。
+# 用法：
+#   .venv/bin/python -m pi.service --config configs/pi_stream640_live.yaml --backend picamera2
+camera:
+  backend: picamera2
+  width: 1640
+  height: 1232
+  fps: 15
+  max_skew_ms: 30         # 动态场景：30 ms 以内才发布；线程配对后实测中位数 <0.1 ms
+  buffer_count: 3
+
+sync:
+  enabled: true
+  kp: 0.05
+  # 15 fps 标称周期 66_667 us，必须允许控制器覆盖它；
+  # 旧的 30_000..40_000 会把 15 fps 永远夹在 40 ms，P 环不可能收敛。
+  min_frame_us: 64667
+  max_frame_us: 68667
+
+stream:
+  transport: zmq
+  endpoint: tcp://0.0.0.0:5555
+  encoding: jpeg
+  jpeg_quality: 90
+  width: 640
+  height: 480

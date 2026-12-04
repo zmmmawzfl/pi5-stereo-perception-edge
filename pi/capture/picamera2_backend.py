@@ -1,19 +1,25 @@
 """Picamera2 双实例后端（实机路径）。
 
 注意：
-  * 两块 IMX219 必须都出现在 ``rpicam-hello --list-cameras`` 中，且 CSI 排线
+  * 两块 IMX219 必须都出现在 `rpicam-hello --list-cameras` 中，且 CSI 排线
     方向正确——"只能看到一个相机"九成是排线/overlay 问题，不是代码问题；
-  * 每个相机独立 ``Picamera2(i)``，``buffer_count>=3`` 降低丢帧；
+  * 每个相机独立 `Picamera2(i)`，`buffer_count>=3` 降低丢帧；
   * SensorTimestamp 与帧内容在同一 request 上取出，不能用"读图时刻"代替；
   * FrameDurationLimits 同时设置 min/max 才能锁定周期，单独设 min 无效。
 
-本文件在没有 picamera2 的机器上无法导入执行（import 放在 start 内，模块本身
-可被静态检查）。
+2026-12-04 优化：左右各用一个采集线程持续 `capture_request`，主线程按
+SensorTimestamp 选最近的一对。旧实现"先左后右"串行取帧，右目天然晚
+20~50 ms；同步环只能靠改周期慢慢追，启动要 20 s 以上，且偶发漏帧会把
+相位重新拉开。改成双线程后，配对不再依赖请求顺序，启动即可选到最近帧。
 """
 from __future__ import annotations
 
+import threading
 import time
-from typing import Any, Optional, Sequence
+from collections import deque
+from dataclasses import dataclass
+from time import monotonic, sleep
+from typing import Any, Deque, Dict, Optional, Sequence
 
 import numpy as np
 
@@ -26,6 +32,12 @@ class CameraOpenError(RuntimeError):
 
 class FrameSkewError(RuntimeError):
     pass
+
+
+@dataclass
+class _Frame:
+    image: np.ndarray
+    ts_ns: int
 
 
 class Picamera2Backend:
@@ -58,6 +70,15 @@ class Picamera2Backend:
         self._seq = 0
         self._frame_us = int(round(1e6 / fps))
 
+        self._cond = threading.Condition()
+        self._queues: Dict[str, Deque[_Frame]] = {"left": deque(), "right": deque()}
+        self._threads: list[threading.Thread] = []
+        self._stop = threading.Event()
+        self._capture_error: Optional[BaseException] = None
+        self._max_queue = 4
+        self.capture_dropped = 0
+        self.align_dropped = 0
+
     # ------------------------------------------------------------------ #
     def start(self) -> None:
         try:
@@ -68,12 +89,18 @@ class Picamera2Backend:
                 "并安装 python3-picamera2"
             ) from exc
 
+        self._stop.clear()
+        self._capture_error = None
+        with self._cond:
+            for q in self._queues.values():
+                q.clear()
         self._left = self._open(Picamera2, self.left_index, "left")
         self._right = self._open(Picamera2, self.right_index, "right")
-        # 两台相机不是同时 start 的，直接取第一对会带 1~2 帧的启动相位差；
-        # 这里先丢弃若干对，让 AE/帧周期进入稳态，避免服务刚启动就 FrameSkewError。
+        # 两台相机不是同时 start 的，先丢弃若干对让 AE/帧周期进入稳态。
+        # 这段仍用串行直取，避免线程启动前队列里堆满启动瞬态。
         for _ in range(max(0, self.warmup_frames)):
-            self._grab_once()
+            self._grab_direct()
+        self._start_threads()
 
     def _open(self, Picamera2, index: int, side: str):
         cam = Picamera2(index)
@@ -100,34 +127,119 @@ class Picamera2Backend:
             raise CameraOpenError(f"{side} 相机 metadata 没有 SensorTimestamp")
         return cam
 
+    def _start_threads(self) -> None:
+        if self._threads:
+            return
+        for side, cam in (("left", self._left), ("right", self._right)):
+            t = threading.Thread(
+                target=self._capture_loop,
+                args=(side, cam),
+                name=f"pi-capture-{side}",
+                daemon=True,
+            )
+            t.start()
+            self._threads.append(t)
+
+    def _capture_loop(self, side: str, cam: Any) -> None:
+        try:
+            while not self._stop.is_set():
+                req = cam.capture_request()
+                try:
+                    image = req.make_array("main").copy()
+                    ts_ns = int(req.get_metadata()["SensorTimestamp"])
+                finally:
+                    req.release()
+                with self._cond:
+                    q = self._queues[side]
+                    q.append(_Frame(image, ts_ns))
+                    while len(q) > self._max_queue:
+                        q.popleft()
+                        self.capture_dropped += 1
+                    self._cond.notify_all()
+                # 实机 capture_request 会阻塞到下一帧；测试替身会立刻返回。
+                # 这里让出 1 ms，避免替身把 CPU/GIL 打满导致主线程饿死。
+                sleep(0.001)
+        except BaseException as exc:  # pragma: no cover - 仅实机异常路径
+            with self._cond:
+                self._capture_error = exc
+                self._cond.notify_all()
+
     # ------------------------------------------------------------------ #
     def read(self, strict: bool = True) -> CapturedPair:
         if self._left is None or self._right is None:
             self.start()
         last_pair: Optional[CapturedPair] = None
-        last_skew = 0.0
-        attempts = self.retries if strict else 1
+        attempts = max(1, self.retries) if strict else 1
         for _ in range(attempts):
-            pair = self._grab_once()
+            pair = self._next_pair()
+            if pair is None:
+                continue
             last_pair = pair
-            last_skew = abs(pair.ts_diff_ns) / 1e6
-            pair.skew_ok = last_skew <= self.max_skew_ms
+            pair.skew_ok = abs(pair.ts_diff_ns) / 1e6 <= self.max_skew_ms
             if pair.skew_ok:
                 pair.seq = self._seq
                 self._seq += 1
                 return pair
         if strict or last_pair is None:
+            last_skew = abs(last_pair.ts_diff_ns) / 1e6 if last_pair is not None else float("nan")
             raise FrameSkewError(
                 f"左右帧时间戳差 {last_skew:.2f} ms 超过上限 {self.max_skew_ms:.2f} ms；"
                 "请检查同步环、USB/CSI 带宽与散热降频"
             )
-        # 非严格模式：把坏对交给服务，服务仍用它的时间戳驱动同步环，
-        # 但不发布/录制；这样初始相位差大于门限时同步环才有机会收敛。
+        # 非严格模式：坏对仍交给服务驱动同步环，但不发布/录制。
         last_pair.seq = self._seq
         self._seq += 1
         return last_pair
 
-    def _grab_once(self) -> CapturedPair:
+    def _next_pair(self) -> Optional[CapturedPair]:
+        """从两个队列里选时间戳最近的一对；窗口内找不到就丢掉更旧的一侧。"""
+        max_ns = int(self.max_skew_ms * 1e6)
+        candidate: Optional[tuple[_Frame, _Frame, int]] = None
+        deadline = monotonic() + 2.0
+        with self._cond:
+            while True:
+                if self._capture_error is not None:
+                    raise FrameSkewError(f"采集线程异常: {self._capture_error}")
+                ql, qr = self._queues["left"], self._queues["right"]
+                if ql and qr:
+                    left, right = ql[0], qr[0]
+                    skew_ns = right.ts_ns - left.ts_ns
+                    if candidate is None or abs(skew_ns) < abs(candidate[2]):
+                        candidate = (left, right, skew_ns)
+                    if abs(skew_ns) <= max_ns:
+                        ql.popleft()
+                        qr.popleft()
+                        self.align_dropped = 0
+                        return self._make_pair(left, right)
+                    # 丢更旧的一侧，等另一侧追上来；旧实现无法做到这一点。
+                    if skew_ns > 0:
+                        ql.popleft()
+                    else:
+                        qr.popleft()
+                    self.align_dropped += 1
+                    # 已经丢了几帧还没进窗口：把候选坏对交回服务，避免饿死。
+                    if self.align_dropped >= 4 and candidate is not None:
+                        old_l, old_r, _ = candidate
+                        self.align_dropped = 0
+                        return self._make_pair(old_l, old_r)
+                    continue
+                remaining = deadline - monotonic()
+                if remaining <= 0:
+                    return None
+                self._cond.wait(timeout=min(remaining, 0.5))
+
+    @staticmethod
+    def _make_pair(left: _Frame, right: _Frame) -> CapturedPair:
+        return CapturedPair(
+            left=left.image,
+            right=right.image,
+            ts_left_ns=left.ts_ns,
+            ts_right_ns=right.ts_ns,
+            seq=-1,
+        )
+
+    def _grab_direct(self) -> CapturedPair:
+        """启动预热用：不经过队列，按旧顺序直接取一对。"""
         assert self._left is not None and self._right is not None
         req_l = self._left.capture_request()
         try:
@@ -154,10 +266,22 @@ class Picamera2Backend:
         self._right.set_controls({"FrameDurationLimits": (period_us, period_us)})
 
     def close(self) -> None:
+        self._stop.set()
+        with self._cond:
+            self._cond.notify_all()
         for cam in (self._left, self._right):
             if cam is not None:
                 try:
                     cam.stop()
-                finally:
+                except Exception:
+                    pass
+        for t in self._threads:
+            t.join(timeout=2.0)
+        self._threads.clear()
+        for cam in (self._left, self._right):
+            if cam is not None:
+                try:
                     cam.close()
+                except Exception:
+                    pass
         self._left = self._right = None

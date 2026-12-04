@@ -54,6 +54,13 @@ class TestStream640Profiles(unittest.TestCase):
                 for lo, _ in applied:
                     self.assertAlmostEqual(1_000_000 / lo, fps, delta=0.11)  # command Hz, not delivered Hz
 
+    def test_default_sync_window_covers_15fps(self):
+        cfg = load_config(BASE)
+        nominal = round(1_000_000 / cfg.camera.fps)
+        self.assertGreaterEqual(cfg.sync.max_frame_us, nominal)
+        requested, _ = requested_and_applied(cfg)
+        self.assertTrue(all(abs(p - nominal) <= 300 for p in requested), requested)
+
     def test_old_30hz_window_at_15hz_explains_two_clamps(self):
         # Reproduce the old settings explicitly, without prescribing that future defaults keep the bug.
         cfg = load_config(BASE, {"camera.fps": 15, "sync.min_frame_us": 30_000, "sync.max_frame_us": 40_000})
