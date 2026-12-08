@@ -8,7 +8,7 @@
 ## 功能
 
 - 双 IMX219 同步采集，按时间戳选最近帧配对；
-- 1640×1232 全视场 2×2 合并，推流前缩到 640×480；
+- 1640×1232 全视场 2×2 合并；默认由 ISP 直接输出 640×480，Python 不再 resize；
 - JPEG 编码 + ZMQ 发布；
 - 棋盘格采集、装配体检、录制和诊断工具；
 - 可选 15 / 30 / 40 fps 配置。
@@ -20,7 +20,7 @@
    │  CSI
    ▼
 Raspberry Pi 5 (本仓库)
-  采集 → 配对 → 缩放 → JPEG → ZMQ
+  采集 → 配对 → ISP 缩放到 640 → JPEG → ZMQ
    │
    ▼
 Host：校正、SGBM、点云、ROS 2
@@ -36,6 +36,8 @@ Host 仓库：[pi5-stereo-perception-host](https://github.com/zmmmawzfl/pi5-ster
 - 主动散热，避免长时间推流降频。
 
 IMX219 的 1640×1232 是 2×2 合并全视场模式，支持宽帧率范围；原生 640×480 是中心裁切，视场明显变窄，不建议用它采集。
+
+默认档让 ISP 把整幅 1640×1232 缩到 640×480：视场不变，只是分辨率降低，缩放由 PiSP 硬件完成。需要对比旧路径时，把 `camera.isp_output` 设为 `false`，主输出会回到 1640×1232，再由发布端 `INTER_AREA` 缩放。
 
 `hardware/` 包含支架 STL、装配说明和尺寸图。换支架、换镜头或动过相机后必须重新标定。
 
@@ -90,7 +92,7 @@ Host 先起订阅端，再起 Edge；PUB/SUB 不保留历史。默认帧端口 5
 
 | 配置 | 用途 |
 |---|---|
-| `configs/pi_stream640_live.yaml` | 30 fps、20 ms 配对门限，默认 |
+| `configs/pi_stream640_live.yaml` | 30 fps、20 ms 配对门限、ISP 直出 640，默认 |
 | `configs/pi_stream640_live30.yaml` | 30 fps A/B 副本 |
 | `configs/pi_stream640_live40.yaml` | 40 fps，曝光约 25 ms，低光更暗 |
 | `configs/pi_stream640.yaml` | 更保守的 15 fps 基线 |
@@ -102,7 +104,8 @@ Host 先起订阅端，再起 Edge；PUB/SUB 不保留历史。默认帧端口 5
 | 档位 | 结果 |
 |---|---|
 | 15 fps | 0 drop，skew 约 -0.02 ms |
-| 30 fps | 0 drop，skew 中位小于 0.1 ms，周期约 33.3 ms |
+| 30 fps，旧 1640 主输出 | 0 drop，skew 中位小于 0.1 ms，周期约 33.3 ms；推流约 25 fps |
+| 30 fps，ISP 直出 640 | 稳态 29.99 fps，age p50 约 18 ms，0 drop |
 | 40 fps | 0 drop，skew 约 -0.09 ms |
 | 640 JPEG | 30 fps 约 24–33 KB/帧 |
 

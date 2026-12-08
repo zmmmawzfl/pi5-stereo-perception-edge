@@ -1,5 +1,5 @@
 # 动态实时档（默认）：1640×1232@30 采集，左右线程各取各的帧，
-# 主线程按 SensorTimestamp 选最近一对；推流前缩到 640×480。
+# 主线程按 SensorTimestamp 选最近一对；ISP 直接输出 640×480，Python 不再 resize。
 # 用法（自动用这份配置）：
 #   .venv/bin/python -m pi.service
 camera:
@@ -9,6 +9,8 @@ camera:
   fps: 30
   max_skew_ms: 20         # 30 fps 曝光 33 ms；20 ms 以内才发布
   buffer_count: 3
+  # C4：sensor 仍采 1640 全视场，ISP 直接出 stream 的 640×480；去掉 Python resize。
+  isp_output: true
 
 sync:
   enabled: true

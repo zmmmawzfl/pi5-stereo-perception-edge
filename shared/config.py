@@ -22,6 +22,9 @@ class CameraConfig:
     height: int = 480
     fps: int = 30
     buffer_count: int = 3
+    # True：sensor 仍按 width/height 采集，主输出由 ISP 直接缩到 stream.width/height；
+    # False：主输出就是 width/height，由发布端或后续代码缩放。
+    isp_output: bool = False
     # "auto" 时按平台自动选：有 Picamera2 用真实相机，否则合成
     backend: str = "auto"
     # None = 后端自己按 0.75 帧长算；标定这类静态场景可以放大到 1000 ms

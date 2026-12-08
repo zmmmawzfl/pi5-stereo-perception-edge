@@ -27,6 +27,10 @@ def build_backend(cfg: AppConfig, replay_root: Optional[str] = None) -> CameraBa
     if backend == "picamera2":
         from .picamera2_backend import Picamera2Backend
 
+        output_size = (
+            cfg.stream.width or cfg.camera.width,
+            cfg.stream.height or cfg.camera.height,
+        )
         return Picamera2Backend(
             width=cfg.camera.width,
             height=cfg.camera.height,
@@ -36,6 +40,8 @@ def build_backend(cfg: AppConfig, replay_root: Optional[str] = None) -> CameraBa
             awb_gains=cfg.camera.awb_gains,
             left_index=cfg.camera.left_index,
             right_index=cfg.camera.right_index,
+            isp_output=cfg.camera.isp_output,
+            output_size=output_size,
         )
 
     if backend == "synthetic":

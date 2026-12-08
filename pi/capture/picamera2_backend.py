@@ -53,9 +53,21 @@ class Picamera2Backend:
         awb_gains: Optional[Sequence[float]] = None,
         retries: int = 10,
         warmup_frames: int = 8,
+        isp_output: bool = False,
+        output_size: Optional[Sequence[int]] = None,
     ) -> None:
         self.width = width
         self.height = height
+        self.isp_output = bool(isp_output)
+        if output_size is None:
+            output_size = (width, height)
+        if len(output_size) != 2 or min(int(v) for v in output_size) <= 0:
+            raise ValueError(f"output_size 必须是两个正整数，当前 {output_size!r}")
+        self.output_size = (int(output_size[0]), int(output_size[1]))
+        if self.isp_output and (self.output_size[0] > width or self.output_size[1] > height):
+            raise ValueError(
+                f"ISP 输出 {self.output_size} 不能大于 sensor 采集 {width}x{height}"
+            )
         self.fps = fps
         self.buffer_count = max(3, int(buffer_count))
         self.left_index = left_index
@@ -112,11 +124,16 @@ class Picamera2Backend:
             # 关掉自动白平衡，两路用同一组增益，左右颜色才可比
             controls["AwbEnable"] = False
             controls["ColourGains"] = self.awb_gains
+        # 旧路径：main=1640，再由发布端缩到 640。
+        # ISP 路径：sensor 仍出 1640 全视场，main 直接由 ISP 出 640，Python 不再 resize。
+        main_size = self.output_size if self.isp_output else (self.width, self.height)
+        extra = {"sensor": {"output_size": (self.width, self.height)}} if self.isp_output else {}
         config = cam.create_video_configuration(
             # libcamera 的 RGB888 在 Pi 内存中是 B,G,R；make_array 不换序。
-            main={"size": (self.width, self.height), "format": "RGB888"},
+            main={"size": main_size, "format": "RGB888"},
             buffer_count=self.buffer_count,
             controls=controls,
+            **extra,
         )
         cam.configure(config)
         cam.start()
