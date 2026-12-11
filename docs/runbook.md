@@ -62,7 +62,7 @@ python -m pc.receive.record_pairs --endpoint tcp://<PI_IP>:5555 \
 
 ### 2a. 采棋盘格（Pi，当拍当验）
 
-先花 30 秒确认两只模组没装反（v4 支架的孔位对称，模组可以 0°/180° 两种装法）：
+先花 30 秒确认两只模组没装反（fpc_down 支架的孔位对称，模组可以 0°/180° 两种装法）：
 
 ```bash
 # 没有棋盘格就 --board none；有的话顺手反推基线长度（应 80 mm ±25%）
@@ -123,7 +123,7 @@ python -m pc.calib.cli inspect --calib data/calib/stereo_calib.npz
 
 通过标准：
 
-- 单目 RMS < 0.3 px，双目 RMS < 0.5 px；
+- 单目 RMS < 0.3 px；640 双目 RMS < 0.3 px，1640 全分辨率双目 RMS < 0.6 px；
 - 极线 `|dy|` 中位数接近 0；
 - `B` 与卷尺量到的基线接近（差 1% 以内）；
 - 不达标先重采，不要改算法。
@@ -158,7 +158,7 @@ Pi 在 1640×1232 全视场采集，默认由 ISP 直接输出 640×480 后 JPEG
 .venv/bin/python -m pi.service --config configs/pi_stream640_live40.yaml
 ```
 
-Host 只有两种用法，二选一：ROS 用共享节点（§7），不要同时再起 `pc.receive.live`；只看二维或落盘才用 `live`。`live` 默认已开 3 路 pipeline、异步点云和 10 Hz 预览；要改输出目录加 `--out`，要关预览加 `--preview-port 0`。
+Host 只有两种用法，二选一：ROS 用共享节点（§7），不要同时再起 `pc.receive.live`；只看二维或落盘才用 `live`。`live` 默认已开 3 路 pipeline、异步点云和异步预览；要改输出目录加 `--out`，要关预览加 `--preview-port 0`。
 
 ```bash
 python -m pc.receive.live --out "runs/live-$(date +%Y%m%d-%H%M%S)"
@@ -166,7 +166,7 @@ python -m pc.receive.live --out "runs/live-$(date +%Y%m%d-%H%M%S)"
 
 独立工具每帧输出一行 `[live] pair=... objects=... total=...ms`，并在 `--out` 目录写：
 
-- `objects.jsonl`：每帧物体列表（`center_3d`、`bbox_2d`、`depth_source`、`valid_ratio`）；
+- `objects.jsonl`：每帧物体列表（`center_3d`、`bbox_2d`、`depth_source`、`valid_ratio`、`reliable`、`depth_mad_m`），以及是否复用了上一帧检测框；
 - `overlay_00030.png`：检测框 + 质心 + 深度；
 - `source_00030.png`：每像素来源（绿=SGBM，蓝=学习型）；
 - `summary.json`：帧数、fps、各阶段耗时。
@@ -218,7 +218,7 @@ python -m pc.receive.live --replay-root data/recordings/day1 \
     --calib data/calib/stereo_calib.npz --out runs/live --save-cloud-every 10
 ```
 
-旧 v4 的实时 640 档使用与 640 对应的 90° 标定。两个终端的环境和显示机步骤见 [Host 手册](https://github.com/zmmmawzfl/pi5-stereo-perception-host/blob/main/docs/ROS2.md)；以下在 Host 仓库中运行：
+当前 fpc_down 的实时 640 档使用同一批 1640 重缩放的 640 标定（rotation 0），不要用旧 v4 的 90° 标定。两个终端的环境和显示机步骤见 [Host 手册](https://github.com/zmmmawzfl/pi5-stereo-perception-host/blob/main/docs/ROS2.md)；以下在 Host 仓库中运行：
 
 ```bash
 source /opt/ros/humble/setup.bash  # 仅 Linux；macOS 激活 robostack ros

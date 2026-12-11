@@ -38,6 +38,7 @@ header 字段：
   `h264`（协议预留，当前 ZMQ 链路未实现编码器）。
 - `side` 只能是 `left` / `right`。
 - 解码后必须是 BGR `uint8`，形状 `(h,w,3)`。
+- 5556 旁路每对还带 `meta`（左右 `ExposureTime/AnalogueGain/Lux/FrameDuration` 等）和 `capture`（`request_ms/copy_ms/queue_ms/sensor_age_ms/select_ms`），字段名见 `pi.service` 的 `summary.json`。
 
 ### 配对状态机（`PairAssembler`）
 
@@ -57,7 +58,10 @@ header 字段：
 
 ```python
 CapturedPair(left: np.ndarray, right: np.ndarray,
-             ts_left_ns: int, ts_right_ns: int, seq: int)
+             ts_left_ns: int, ts_right_ns: int, seq: int,
+             skew_ok: bool = True,
+             capture: dict | None = None,  # C1/C2 分段耗时、SensorTimestamp 年龄
+             meta: dict | None = None)     # 曝光/增益/Lux/FrameDuration
 ```
 
 后端协议：`start() / read() -> CapturedPair / close() / set_slave_frame_duration(us)`。
@@ -108,6 +112,10 @@ FusedDisparity(disp, valid, source: uint8 HxW, stats: dict)
   "depth_source": "sgbm",
   "valid_ratio": 0.43,
   "n_pixels": 15220,
+  "depth_mad_m": 0.012,
+  "depth_iqr_m": 0.021,
+  "reliable": true,
+  "reliability": "ok",
   "height_m": 0.161,
   "ground_applied": true,
   "contact_3d": [-0.146, 0.250, 0.618],
@@ -118,6 +126,7 @@ FusedDisparity(disp, valid, source: uint8 HxW, stats: dict)
 - `center_3d` 是最终值（地面约束生效时为修正值）；`unconstrained_center_3d` 始终保留。
 - `depth_source` 取框内像素来源的多数；混合时按多数标注，原始计数在 `extra` 可扩展。
 - 有效像素不足的检测不输出，写入 `aggregate.diagnostics.skipped` 并带原因。
+- `depth_mad_m` / `depth_iqr_m` 超过阈值时 `reliable=false`、`reliability="depth_spread"`；默认仍保留结果，规划不应直接使用其中心。
 
 ## 4. 文件格式
 
@@ -157,7 +166,8 @@ FusedDisparity(disp, valid, source: uint8 HxW, stats: dict)
 | `/stereo/depth` | `sensor_msgs/Image` | `encoding=16UC1`，mm，0=无效，与左图同尺寸 |
 | `/stereo/left/image_rect` | `sensor_msgs/Image` | `encoding=bgr8`，校正后左图 |
 | `/stereo/left/camera_info` | `sensor_msgs/CameraInfo` | 校正内参；`D=0`，`K=P1[:3,:3]`，`P=P1` |
-| `/stereo/objects` | `std_msgs/String` | JSON：`pair_id/objects/coverage/timings_ms/skew_ms` |
+| `/stereo/objects` | `std_msgs/String` | JSON：`pair_id/objects/coverage/timings_ms/skew_ms`；每个 object 带 `depth_mad_m/depth_iqr_m/reliable/reliability` |
+| `/stereo/motion_mask` | `sensor_msgs/Image` | `encoding=mono8`，仅 `motion.enabled=true` 时发布 |
 
 点云与 PLY 使用同一相机坐标系和单位；不发布 normals（导航/可视化不需要，省带宽）。
 
@@ -166,7 +176,7 @@ FusedDisparity(disp, valid, source: uint8 HxW, stats: dict)
 - 标定角点不足 / 视图数不够：抛 `CalibrationError`，不生成"能用"的文件。
 - 学习型模型缺失：抛 `LearnedMatcherUnavailable`，**不静默用 SGBM 冒充补全**。
 - YOLO 权重缺失且显式指定 `backend: yolo`：抛 `DetectorUnavailable`；`auto` 才退到彩色占位并打印告警。
-- 左右帧时间戳差超过 0.75 帧周期：`Picamera2Backend` 重试，仍失败抛 `FrameSkewError`，由服务丢弃该帧对。
+- 左右帧时间戳差超过 `camera.max_skew_ms`（默认约 0.75 帧周期）：`Picamera2Backend` 重试，仍失败抛 `FrameSkewError`，由服务丢弃该帧对。
 - 地面平面不可信（倾斜/在相机上方/内点太少）：不施加约束，`ground_applied=false`。
 
 ## 6. 配置
@@ -176,7 +186,7 @@ FusedDisparity(disp, valid, source: uint8 HxW, stats: dict)
 
 算力相关的三项：
 
-- `sgbm.num_disparities`：默认 96（实时档位；必须是 16 的倍数）。
+- `sgbm.num_disparities`：dataclass 默认 96（必须是 16 的倍数）；`pc640*.yaml` 同时设 `min_depth_m: 0.5`，实际自动取 N=80，自动值优先。
 - `sgbm.min_depth_m` / `sgbm.max_disparities`：>0 时按 `f*B/Z` 自动算视差范围（向上取 16 的倍数，
   上限 max_disparities，默认 256），解决"96 只够测到 ~1 m"的近距盲区；0 = 关闭自动。
 - `sgbm.postprocess`：`none | median | wls`，默认 none。median 用 3/5 中值去孤立尖刺并补 1 px 洞
@@ -196,3 +206,4 @@ FusedDisparity(disp, valid, source: uint8 HxW, stats: dict)
   640×480，Python 不再 `INTER_AREA`；`camera.isp_output: false` 可回退到旧路径。带宽从 1640 的
   174 KB/帧降到 640 的 49 KB/帧；PC 的 `camera.width/height` 必须改成同一尺寸，否则分辨率检查
   会拒绝或校正错位。
+- `camera.scaler_crop`：可选 `[x, y, w, h]`，sensor 全阵列坐标，x/y 可为 0，宽高必须为正；默认 `null` 全视场，只用于两目视场轻微不齐，不替代标定。
