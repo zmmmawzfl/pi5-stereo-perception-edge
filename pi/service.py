@@ -38,12 +38,12 @@ class PiService:
             else None
         )
         # 诊断统计只保留最近约两分钟（30 fps）；长期运行不能无限长。
-        diag = lambda: deque(maxlen=4096)
+        self._diag = lambda: deque(maxlen=4096)
         self.stats = {
             "frames": 0, "pairs": 0, "dropped": 0,
-            "skew_ms": diag(), "periods_us": diag(),
-            "capture": {}, "control_call_ms": diag(), "control_next_pair_ms": diag(),
-            "exposure_us": diag(), "gain": diag(), "lux": diag(), "frame_duration_us": diag(),
+            "skew_ms": self._diag(), "periods_us": self._diag(),
+            "capture": {}, "control_call_ms": self._diag(), "control_next_pair_ms": self._diag(),
+            "exposure_us": self._diag(), "gain": self._diag(), "lux": self._diag(), "frame_duration_us": self._diag(),
         }
         self._control_set_ns: Optional[int] = None
         # 电源/降频状态：树莓派 5 供电不足时会掉压降频甚至关机，记下来便于归因。
@@ -86,7 +86,7 @@ class PiService:
                 for key, value in pair.capture.items():
                     if key in ("enqueue_ns",) or not isinstance(value, (int, float)):
                         continue
-                    self.stats["capture"].setdefault(key, diag()).append(float(value))
+                    self.stats["capture"].setdefault(key, self._diag()).append(float(value))
                 for side in ("left", "right"):
                     meta = pair.meta.get(side, {}) if pair.meta else {}
                     for src, dst in (("ExposureTime", "exposure_us"), ("AnalogueGain", "gain"),
