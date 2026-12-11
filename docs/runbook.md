@@ -29,6 +29,22 @@ python -c "import cv2, zmq; print(cv2.__version__)"
 PC 是客户端（SUB connect），不需要开放入站。Docker 里访问宿主机用
 `host.docker.internal:5555`，不要写 `127.0.0.1`。
 
+
+## 0.1 手动曝光/增益（真值验收前）
+
+自动曝光会让左右目和帧间亮度漂移，不能用来做 0.75/2 m 真值 A/B。做静态真值或弱纹理采集时，在
+`configs/pi_stream640_live.yaml` 的 `camera` 下同时设置：
+
+```yaml
+camera:
+  exposure_time_us: 20000   # 先测再定；30 fps 上限 33333 us，15 fps 上限 66666 us
+  analogue_gain: 4.0         # 与曝光一起固定
+```
+
+两项必须同时给，设置后后端会发 `AeEnable=False`、`ExposureTime`、`AnalogueGain`。曝光超过当前
+帧周期会直接报配置错误，不会让相机静默降帧。采集后用 5556 旁路的
+`meta.ExposureTime/AnalogueGain` 确认实际值；如果画面仍然忽明忽暗，先查 AWB/环境光，不要先调算法。
+
 ## 1. 最短链路：先不要标定
 
 目的：确认"Pi 能发、PC 能按 pair_id 收"。

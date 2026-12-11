@@ -33,6 +33,10 @@ class CameraConfig:
     # None = 每台相机各跑各的 AWB —— 两路画面内容不同，收敛点就会差几个百分点，
     # 同一场景左右颜色对不上；做点云着色/并排对比时给成同一组增益。
     awb_gains: Optional[List[float]] = None
+    # 手动曝光/增益：两项必须同时给；设置后关闭 AeEnable。用于真值/弱纹理 A/B，
+    # 避免自动曝光在左右目和帧间变化。曝光必须能装进当前帧周期。
+    exposure_time_us: Optional[int] = None
+    analogue_gain: Optional[float] = None
     # 可选 ScalerCrop (x, y, w, h)，按 sensor 全阵列坐标；None = 全视场。
     # 只用于左右模组视场轻微不齐时做小幅对齐，不替代几何标定。
     scaler_crop: Optional[List[int]] = None
@@ -40,6 +44,19 @@ class CameraConfig:
     right_index: int = 1
 
     def __post_init__(self) -> None:
+        if (self.exposure_time_us is None) != (self.analogue_gain is None):
+            raise ValueError("camera.exposure_time_us 和 camera.analogue_gain 必须同时设置")
+        if self.exposure_time_us is not None:
+            self.exposure_time_us = int(self.exposure_time_us)
+            self.analogue_gain = float(self.analogue_gain)
+            if self.exposure_time_us <= 0 or self.analogue_gain <= 0:
+                raise ValueError("camera.exposure_time_us / analogue_gain 必须 >0")
+            max_exposure = 1_000_000.0 / max(1, int(self.fps))
+            if self.exposure_time_us > max_exposure:
+                raise ValueError(
+                    f"camera.exposure_time_us={self.exposure_time_us} 超过 {self.fps} fps 的帧周期 "
+                    f"{max_exposure:.0f} us"
+                )
         if self.scaler_crop is not None:
             values = [int(v) for v in self.scaler_crop]
             # x/y 可以为 0；宽高必须为正。旧校验把左上角 (0,0) 也拒掉了。

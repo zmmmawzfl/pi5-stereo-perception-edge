@@ -7,6 +7,9 @@ camera:
   backend: auto            # auto | picamera2 | synthetic | replay
   left_index: 0
   right_index: 1
+  # 真值/弱纹理 A/B 时同时设置，关闭 AE；曝光必须 <= 1e6/fps
+  # exposure_time_us: 20000
+  # analogue_gain: 4.0
 
 sync:
   enabled: true

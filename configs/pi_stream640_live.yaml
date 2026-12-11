@@ -9,6 +9,9 @@ camera:
   fps: 30
   max_skew_ms: 20         # 30 fps 曝光 33 ms；20 ms 以内才发布
   buffer_count: 3
+  # 做真值/弱纹理验收时同时打开这两项，先测再固定；30 fps 曝光上限 33333 us。
+  # exposure_time_us: 20000
+  # analogue_gain: 4.0
   # C4：sensor 仍采 1640 全视场，ISP 直接出 stream 的 640×480；去掉 Python resize。
   isp_output: true
 

@@ -40,6 +40,40 @@ class TestPairing(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     load_config(None, {"camera.scaler_crop": bad})
 
+    def test_manual_exposure_config_requires_both_and_fits_period(self):
+        cfg = load_config(None, {
+            "camera.fps": 30,
+            "camera.exposure_time_us": 20_000,
+            "camera.analogue_gain": 4.0,
+        })
+        self.assertEqual(cfg.camera.exposure_time_us, 20_000)
+        self.assertEqual(cfg.camera.analogue_gain, 4.0)
+        for bad in (
+            {"camera.exposure_time_us": 20_000},
+            {"camera.analogue_gain": 4.0},
+            {"camera.exposure_time_us": 40_000, "camera.analogue_gain": 4.0},
+            {"camera.exposure_time_us": 20_000, "camera.analogue_gain": 0},
+        ):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    load_config(None, bad)
+
+    def test_manual_exposure_disables_ae(self):
+        backend = Picamera2Backend(
+            width=2, height=2, fps=30, warmup_frames=0,
+            exposure_time_us=20_000, analogue_gain=4.0,
+        )
+        self.addCleanup(backend.close)
+        self.assertEqual(backend._exposure_controls(), {
+            "AeEnable": False,
+            "ExposureTime": 20_000,
+            "AnalogueGain": 4.0,
+        })
+        self.assertEqual(
+            Picamera2Backend(width=2, height=2, fps=30, warmup_frames=0)._exposure_controls(),
+            {},
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

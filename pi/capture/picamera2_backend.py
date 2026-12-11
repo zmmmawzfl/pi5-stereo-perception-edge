@@ -72,6 +72,8 @@ class Picamera2Backend:
         max_skew_ms: Optional[float] = None,
         awb_gains: Optional[Sequence[float]] = None,
         scaler_crop: Optional[Sequence[int]] = None,
+        exposure_time_us: Optional[int] = None,
+        analogue_gain: Optional[float] = None,
         retries: int = 10,
         warmup_frames: int = 8,
         isp_output: bool = False,
@@ -97,6 +99,15 @@ class Picamera2Backend:
         # 两路给同一组 ColourGains：AWB 只跟自己画面的内容走，左右内容不同就会各调各的
         self.awb_gains = tuple(float(v) for v in awb_gains) if awb_gains else None
         self.scaler_crop = tuple(int(v) for v in scaler_crop) if scaler_crop else None
+        self.exposure_time_us = None if exposure_time_us is None else int(exposure_time_us)
+        self.analogue_gain = None if analogue_gain is None else float(analogue_gain)
+        if (self.exposure_time_us is None) != (self.analogue_gain is None):
+            raise ValueError("exposure_time_us 和 analogue_gain 必须同时设置")
+        if self.exposure_time_us is not None:
+            if self.exposure_time_us <= 0 or self.analogue_gain <= 0:
+                raise ValueError("exposure_time_us / analogue_gain 必须 >0")
+            if self.exposure_time_us > 1_000_000.0 / max(1, int(fps)):
+                raise ValueError("exposure_time_us 超过当前 fps 的帧周期")
         self.retries = int(retries)
         self.warmup_frames = int(warmup_frames)
         self._left: Any = None
@@ -139,7 +150,7 @@ class Picamera2Backend:
     def _open(self, Picamera2, index: int, side: str):
         cam = Picamera2(index)
         controls = {
-            # 锁定帧周期是同步的前提；曝光由 AE 在周期内调整
+            # 锁定帧周期是同步的前提；曝光默认由 AE 在周期内调整，手动时下面覆盖
             "FrameDurationLimits": (self._frame_us, self._frame_us),
         }
         if self.awb_gains is not None:
@@ -148,6 +159,7 @@ class Picamera2Backend:
             controls["ColourGains"] = self.awb_gains
         if self.scaler_crop is not None:
             controls["ScalerCrop"] = self.scaler_crop
+        controls.update(self._exposure_controls())
         # 旧路径：main=1640，再由发布端缩到 640。
         # ISP 路径：sensor 仍出 1640 全视场，main 直接由 ISP 出 640，Python 不再 resize。
         main_size = self.output_size if self.isp_output else (self.width, self.height)
@@ -167,6 +179,17 @@ class Picamera2Backend:
         if "SensorTimestamp" not in meta:
             raise CameraOpenError(f"{side} 相机 metadata 没有 SensorTimestamp")
         return cam
+
+    def _exposure_controls(self) -> Dict[str, Any]:
+        """固定曝光/增益的控制项；None 表示继续用 AE。"""
+        if self.exposure_time_us is None:
+            return {}
+        # 固定曝光/增益前必须关 AE；否则 libcamera 会在下一帧覆盖。
+        return {
+            "AeEnable": False,
+            "ExposureTime": self.exposure_time_us,
+            "AnalogueGain": self.analogue_gain,
+        }
 
     def _start_threads(self) -> None:
         if self._threads:
