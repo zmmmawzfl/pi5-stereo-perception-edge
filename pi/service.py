@@ -5,6 +5,7 @@ import argparse
 import signal
 import sys
 import time
+from collections import deque
 from pathlib import Path
 from typing import Optional
 
@@ -36,7 +37,15 @@ class PiService:
             if cfg.sync.enabled
             else None
         )
-        self.stats = {"frames": 0, "pairs": 0, "dropped": 0, "skew_ms": [], "periods_us": []}
+        # 诊断统计只保留最近约两分钟（30 fps）；长期运行不能无限长。
+        diag = lambda: deque(maxlen=4096)
+        self.stats = {
+            "frames": 0, "pairs": 0, "dropped": 0,
+            "skew_ms": diag(), "periods_us": diag(),
+            "capture": {}, "control_call_ms": diag(), "control_next_pair_ms": diag(),
+            "exposure_us": diag(), "gain": diag(), "lux": diag(), "frame_duration_us": diag(),
+        }
+        self._control_set_ns: Optional[int] = None
         # 电源/降频状态：树莓派 5 供电不足时会掉压降频甚至关机，记下来便于归因。
         self.power = {"throttled": None, "labels": []}
         self._stop = False
@@ -74,10 +83,29 @@ class PiService:
                 if pair is None:
                     break
                 self.stats["skew_ms"].append(pair.ts_diff_ns / 1e6)
+                for key, value in pair.capture.items():
+                    if key in ("enqueue_ns",) or not isinstance(value, (int, float)):
+                        continue
+                    self.stats["capture"].setdefault(key, diag()).append(float(value))
+                for side in ("left", "right"):
+                    meta = pair.meta.get(side, {}) if pair.meta else {}
+                    for src, dst in (("ExposureTime", "exposure_us"), ("AnalogueGain", "gain"),
+                                     ("Lux", "lux"), ("FrameDuration", "frame_duration_us")):
+                        value = meta.get(src)
+                        if isinstance(value, (int, float)):
+                            self.stats[dst].append(float(value))
+                if self._control_set_ns is not None:
+                    self.stats["control_next_pair_ms"].append(
+                        (time.monotonic_ns() - self._control_set_ns) / 1e6
+                    )
+                    self._control_set_ns = None
 
                 if self.ctl is not None:
                     period = self.ctl.update(pair.ts_left_ns, pair.ts_right_ns)
+                    t_ctl = time.perf_counter_ns()
                     self.backend.set_slave_frame_duration(period)
+                    self.stats["control_call_ms"].append((time.perf_counter_ns() - t_ctl) / 1e6)
+                    self._control_set_ns = time.monotonic_ns()
                     self.stats["periods_us"].append(period)
 
                 if not pair.skew_ok:
@@ -119,6 +147,17 @@ class PiService:
             "skew_ms": summarize(self.stats["skew_ms"]),
             "period_us": summarize(self.stats["periods_us"]),
             "publisher": self.publisher.stats.as_dict() if hasattr(self.publisher, "stats") else {},
+            "capture": {k: summarize(v) for k, v in self.stats["capture"].items()},
+            "control": {
+                "call_ms": summarize(self.stats["control_call_ms"]),
+                "next_pair_ms": summarize(self.stats["control_next_pair_ms"]),
+            },
+            "metadata": {
+                "exposure_us": summarize(self.stats["exposure_us"]),
+                "analogue_gain": summarize(self.stats["gain"]),
+                "lux": summarize(self.stats["lux"]),
+                "frame_duration_us": summarize(self.stats["frame_duration_us"]),
+            },
             "power": dict(self.power),
         }
         return report

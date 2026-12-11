@@ -144,7 +144,7 @@ python -m pc.receive.live
 .venv/bin/python -m pi.service
 ```
 
-Pi 在 1640×1232 全视场采集，默认由 ISP 直接输出 640×480 后 JPEG 推流；`camera.fps: 30` 是采集配置，Host 的 `summary.json` 才是端到端读数。30 fps 档实测 601 对 / 20 s、0 drop、skew 中位 0.018 ms。
+Pi 在 1640×1232 全视场采集，默认由 ISP 直接输出 640×480 后 JPEG 推流；`camera.fps: 30` 是采集配置，Host 的 `summary.json` 才是端到端读数。30 fps 档实测 601 对 / 20 s、0 drop、skew 中位 0.018 ms。`camera.scaler_crop: [x, y, w, h]` 可选，用 sensor 全阵列坐标做小幅视场对齐（x/y 可为 0，宽高必须为正，默认不裁），不能替代标定。
 
 `camera.isp_output: true` 是默认档的 ISP 直出路径；把它设为 `false` 会回到 1640×1232 主输出，再由发布端 `INTER_AREA` 缩到 640，用于 A/B 或回退。两条路径输出分辨率和视场相同，但重采样方式不同，切换后应重跑一次覆盖率和深度误差。
 

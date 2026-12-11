@@ -17,6 +17,7 @@ import json
 import queue
 import threading
 import time
+from collections import deque
 from dataclasses import dataclass, field
 from typing import Dict, Optional
 
@@ -26,6 +27,7 @@ import numpy as np
 from shared.config import AppConfig, StreamConfig
 from shared.messages import FramePacket, make_packet
 from shared.recording import PairRecorder
+from shared.stats import summarize
 
 from pi.capture.base import CapturedPair
 
@@ -35,6 +37,10 @@ class PublishStats:
     published: int = 0
     dropped: int = 0
     bytes_sent: int = 0
+    # 只保留最近一段窗口；长时间直播不能无限增长。
+    encode_ms: deque = field(default_factory=lambda: deque(maxlen=4096))
+    send_ms: deque = field(default_factory=lambda: deque(maxlen=4096))
+    queue_age_ms: deque = field(default_factory=lambda: deque(maxlen=4096))
 
     def as_dict(self) -> Dict[str, object]:
         return {
@@ -42,6 +48,9 @@ class PublishStats:
             "dropped": self.dropped,
             "bytes_sent": self.bytes_sent,
             "avg_kb": round(self.bytes_sent / max(self.published, 1) / 1024.0, 1),
+            "encode_ms": summarize(self.encode_ms),
+            "send_ms": summarize(self.send_ms),
+            "queue_age_ms": summarize(self.queue_age_ms),
         }
 
 
@@ -120,13 +129,17 @@ class ZmqPublisher:
         self._wall_offset_ns = time.time_ns() - time.monotonic_ns()
 
     def publish(self, pair: CapturedPair) -> None:
+        encode_ms = 0.0
+        send_ms = 0.0
         for side, raw, ts in (
             ("left", pair.left, pair.ts_left_ns),
             ("right", pair.right, pair.ts_right_ns),
         ):
             img = resize_for_stream(raw, self.width, self.height)
             h, w = img.shape[:2]
+            t_enc = time.perf_counter()
             payload = encode_image(img, self.encoding, self.jpeg_quality)
+            encode_ms += (time.perf_counter() - t_enc) * 1000.0
             packet = make_packet(
                 pair_id=pair.pair_id,
                 seq=pair.seq,
@@ -138,11 +151,16 @@ class ZmqPublisher:
                 payload=payload,
             )
             try:
+                t_send = time.perf_counter()
                 self.sock.send_multipart(packet.to_parts(), flags=self.zmq.NOBLOCK)
+                send_ms += (time.perf_counter() - t_send) * 1000.0
                 self.stats.published += 1
                 self.stats.bytes_sent += len(payload)
             except self.zmq.Again:
                 self.stats.dropped += 1
+
+        self.stats.encode_ms.append(encode_ms)
+        self.stats.send_ms.append(send_ms)
 
         if self.meta_sock is not None:
             meta = {
@@ -153,6 +171,8 @@ class ZmqPublisher:
                 "skew_ms": pair.ts_diff_ns / 1e6,
                 "wall_ns": time.time_ns(),
                 "encoding": self.encoding,
+                "meta": pair.meta,
+                "capture": pair.capture,
             }
             try:
                 self.meta_sock.send_string(json.dumps(meta), flags=self.zmq.NOBLOCK)
@@ -197,6 +217,7 @@ class ThreadedPublisher:
                 self.stats.dropped += 1
             except queue.Empty:  # pragma: no cover - 竞态兜底
                 pass
+        pair.capture["enqueue_ns"] = time.monotonic_ns()
         try:
             self._q.put_nowait(pair)
         except queue.Full:  # pragma: no cover - 竞态兜底
@@ -209,6 +230,9 @@ class ThreadedPublisher:
             except queue.Empty:
                 continue
             try:
+                enq = pair.capture.get("enqueue_ns")
+                if enq:
+                    self.stats.queue_age_ms.append((time.monotonic_ns() - enq) / 1e6)
                 self.inner.publish(pair)
             except Exception as exc:  # noqa: BLE001 - 后台线程必须活着
                 self.last_error = f"{type(exc).__name__}: {exc}"
@@ -220,6 +244,8 @@ class ThreadedPublisher:
         if inner is not None:
             self.stats.published = inner.published
             self.stats.bytes_sent = inner.bytes_sent
+            self.stats.encode_ms = inner.encode_ms
+            self.stats.send_ms = inner.send_ms
             self.stats.dropped += 0  # 队列丢弃已在 publish() 里计数
 
     def close(self) -> None:

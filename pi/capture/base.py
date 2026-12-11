@@ -6,8 +6,8 @@
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Protocol
+from dataclasses import dataclass, field
+from typing import Any, Dict, Protocol
 
 import numpy as np
 
@@ -20,6 +20,9 @@ class CapturedPair:
     ts_right_ns: int
     seq: int
     skew_ok: bool = True
+    # C1/C2：分段耗时、SensorTimestamp 年龄、曝光/增益元数据。
+    capture: Dict[str, Any] = field(default_factory=dict)
+    meta: Dict[str, Any] = field(default_factory=dict)
 
     @property
     def pair_id(self) -> int:

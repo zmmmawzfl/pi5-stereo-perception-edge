@@ -34,10 +34,30 @@ class FrameSkewError(RuntimeError):
     pass
 
 
+def _boot_ns() -> int:
+    """与 SensorTimestamp 同域的时钟；没有 CLOCK_BOOTTIME 的测试环境退回 monotonic。"""
+    try:
+        return int(time.clock_gettime_ns(time.CLOCK_BOOTTIME))
+    except (AttributeError, OSError):
+        return int(time.monotonic_ns())
+
+
+def _pick_metadata(meta: Dict[str, Any]) -> Dict[str, Any]:
+    keys = (
+        "ExposureTime", "AnalogueGain", "DigitalGain", "Lux",
+        "FrameDuration", "ColourGains", "SensorTimestamp",
+    )
+    return {k: meta.get(k) for k in keys if k in meta}
+
+
 @dataclass
 class _Frame:
     image: np.ndarray
     ts_ns: int
+    req_start_ns: int = 0
+    req_done_ns: int = 0
+    ready_ns: int = 0
+    meta: Optional[Dict[str, Any]] = None
 
 
 class Picamera2Backend:
@@ -51,6 +71,7 @@ class Picamera2Backend:
         right_index: int = 1,
         max_skew_ms: Optional[float] = None,
         awb_gains: Optional[Sequence[float]] = None,
+        scaler_crop: Optional[Sequence[int]] = None,
         retries: int = 10,
         warmup_frames: int = 8,
         isp_output: bool = False,
@@ -75,6 +96,7 @@ class Picamera2Backend:
         self.max_skew_ms = max_skew_ms if max_skew_ms is not None else 0.75 * 1000.0 / fps
         # 两路给同一组 ColourGains：AWB 只跟自己画面的内容走，左右内容不同就会各调各的
         self.awb_gains = tuple(float(v) for v in awb_gains) if awb_gains else None
+        self.scaler_crop = tuple(int(v) for v in scaler_crop) if scaler_crop else None
         self.retries = int(retries)
         self.warmup_frames = int(warmup_frames)
         self._left: Any = None
@@ -124,6 +146,8 @@ class Picamera2Backend:
             # 关掉自动白平衡，两路用同一组增益，左右颜色才可比
             controls["AwbEnable"] = False
             controls["ColourGains"] = self.awb_gains
+        if self.scaler_crop is not None:
+            controls["ScalerCrop"] = self.scaler_crop
         # 旧路径：main=1640，再由发布端缩到 640。
         # ISP 路径：sensor 仍出 1640 全视场，main 直接由 ISP 出 640，Python 不再 resize。
         main_size = self.output_size if self.isp_output else (self.width, self.height)
@@ -160,15 +184,19 @@ class Picamera2Backend:
     def _capture_loop(self, side: str, cam: Any) -> None:
         try:
             while not self._stop.is_set():
+                req_start = _boot_ns()
                 req = cam.capture_request()
+                req_done = _boot_ns()
                 try:
                     image = req.make_array("main").copy()
-                    ts_ns = int(req.get_metadata()["SensorTimestamp"])
+                    metadata = req.get_metadata()
+                    ts_ns = int(metadata["SensorTimestamp"])
                 finally:
                     req.release()
+                ready = _boot_ns()
                 with self._cond:
                     q = self._queues[side]
-                    q.append(_Frame(image, ts_ns))
+                    q.append(_Frame(image, ts_ns, req_start, req_done, ready, _pick_metadata(metadata)))
                     while len(q) > self._max_queue:
                         q.popleft()
                         self.capture_dropped += 1
@@ -188,9 +216,11 @@ class Picamera2Backend:
         last_pair: Optional[CapturedPair] = None
         attempts = max(1, self.retries) if strict else 1
         for _ in range(attempts):
+            select_start = _boot_ns()
             pair = self._next_pair()
             if pair is None:
                 continue
+            pair.capture["select_ms"] = max(0.0, (_boot_ns() - select_start) / 1e6)
             last_pair = pair
             pair.skew_ok = abs(pair.ts_diff_ns) / 1e6 <= self.max_skew_ms
             if pair.skew_ok:
@@ -245,34 +275,54 @@ class Picamera2Backend:
                     return None
                 self._cond.wait(timeout=min(remaining, 0.5))
 
-    @staticmethod
-    def _make_pair(left: _Frame, right: _Frame) -> CapturedPair:
+    def _make_pair(self, left: _Frame, right: _Frame) -> CapturedPair:
+        now = _boot_ns()
+        capture: Dict[str, float] = {}
+        for side, frame in (("left", left), ("right", right)):
+            if frame.req_start_ns and frame.req_done_ns and frame.ready_ns:
+                capture[f"{side}_request_ms"] = (frame.req_done_ns - frame.req_start_ns) / 1e6
+                capture[f"{side}_copy_ms"] = (frame.ready_ns - frame.req_done_ns) / 1e6
+                capture[f"{side}_queue_ms"] = max(0.0, (now - frame.ready_ns) / 1e6)
+            capture[f"{side}_sensor_age_ms"] = max(0.0, (now - frame.ts_ns) / 1e6)
         return CapturedPair(
             left=left.image,
             right=right.image,
             ts_left_ns=left.ts_ns,
             ts_right_ns=right.ts_ns,
             seq=-1,
+            capture=capture,
+            meta={"left": left.meta or {}, "right": right.meta or {}},
         )
 
     def _grab_direct(self) -> CapturedPair:
         """启动预热用：不经过队列，按旧顺序直接取一对。"""
         assert self._left is not None and self._right is not None
+        req_start_l = _boot_ns()
         req_l = self._left.capture_request()
+        req_done_l = _boot_ns()
         try:
             left = req_l.make_array("main").copy()
-            ts_l = int(req_l.get_metadata()["SensorTimestamp"])
+            meta_l = req_l.get_metadata()
+            ts_l = int(meta_l["SensorTimestamp"])
         finally:
             req_l.release()
+        ready_l = _boot_ns()
 
+        req_start_r = _boot_ns()
         req_r = self._right.capture_request()
+        req_done_r = _boot_ns()
         try:
             right = req_r.make_array("main").copy()
-            ts_r = int(req_r.get_metadata()["SensorTimestamp"])
+            meta_r = req_r.get_metadata()
+            ts_r = int(meta_r["SensorTimestamp"])
         finally:
             req_r.release()
+        ready_r = _boot_ns()
 
-        return CapturedPair(left=left, right=right, ts_left_ns=ts_l, ts_right_ns=ts_r, seq=-1)
+        return self._make_pair(
+            _Frame(left, ts_l, req_start_l, req_done_l, ready_l, _pick_metadata(meta_l)),
+            _Frame(right, ts_r, req_start_r, req_done_r, ready_r, _pick_metadata(meta_r)),
+        )
 
     def set_slave_frame_duration(self, period_us: int) -> None:
         """同步环输出：只改从动相机（右目）的帧周期。"""

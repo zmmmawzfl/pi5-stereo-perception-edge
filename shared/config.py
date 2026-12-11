@@ -33,8 +33,26 @@ class CameraConfig:
     # None = 每台相机各跑各的 AWB —— 两路画面内容不同，收敛点就会差几个百分点，
     # 同一场景左右颜色对不上；做点云着色/并排对比时给成同一组增益。
     awb_gains: Optional[List[float]] = None
+    # 可选 ScalerCrop (x, y, w, h)，按 sensor 全阵列坐标；None = 全视场。
+    # 只用于左右模组视场轻微不齐时做小幅对齐，不替代几何标定。
+    scaler_crop: Optional[List[int]] = None
     left_index: int = 0
     right_index: int = 1
+
+    def __post_init__(self) -> None:
+        if self.scaler_crop is not None:
+            values = [int(v) for v in self.scaler_crop]
+            # x/y 可以为 0；宽高必须为正。旧校验把左上角 (0,0) 也拒掉了。
+            if (
+                len(values) != 4
+                or values[0] < 0
+                or values[1] < 0
+                or values[2] <= 0
+                or values[3] <= 0
+            ):
+                raise ValueError(
+                    f"camera.scaler_crop 必须是 [x>=0, y>=0, w>0, h>0]，当前 {self.scaler_crop!r}"
+                )
 
 
 @dataclass
@@ -201,6 +219,11 @@ class DetectConfig:
     imgsz: int = 640
     classes: Optional[str] = None  # 逗号分隔
     device: str = "auto"  # auto | 0(CUDA) | mps | cpu；.mlpackage 固定走 CoreML
+    every: int = 1
+
+    def __post_init__(self) -> None:
+        if int(self.every) < 1:
+            raise ValueError(f"detect.every 必须 >=1，当前 {self.every}")
 
 
 @dataclass
@@ -208,6 +231,10 @@ class ObjectConfig:
     bbox_shrink: float = 0.15
     min_valid_ratio: float = 0.20
     min_pixels: int = 200
+    # 物体级 3D 可靠性：框内深度的中位绝对偏差/IQR 超过阈值就标记为不可靠。
+    max_depth_mad_m: float = 0.08
+    max_depth_iqr_m: float = 0.15
+    drop_unreliable: bool = False
     # 需要地面约束的类别；"*" 表示全部
     ground_classes: str = "object,box,cup,bottle,chair"
     ground_band: float = 0.45       # 取图像底部多少比例拟合地面（越大越能覆盖远处地面）
