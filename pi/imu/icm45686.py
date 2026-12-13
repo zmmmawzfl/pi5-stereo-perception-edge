@@ -29,12 +29,14 @@ REG_FIFO_CONFIG2 = 0x20
 REG_FIFO_CONFIG3 = 0x21
 REG_FIFO_COUNTH = 0x12
 REG_FIFO_DATA = 0x14
+REG_INTF_CONFIG0 = 0x2C
 REG_MISC2 = 0x7F
 REG_IREG_ADDRH = 0x7C
 REG_IREG_DATA = 0x7E
 
 FIFO_RECORD_SIZE = 16
 FIFO_HEADER = 0x68  # accel + gyro + timestamp field
+INTF_CONFIG0_VALUE = 0x40  # FIFO count in records, sensor data little-endian
 
 
 class RegisterTransport(Protocol):
@@ -149,13 +151,20 @@ class Icm45686:
         return cls(SpiTransport(bus, cs, speed_hz), config)
 
     def start(self) -> None:
-        who = self.transport.read_regs(REG_WHO_AM_I, 1)[0]
-        self._who_am_i = int(who)
-        if who != WHO_AM_I_ICM45686:
-            raise ImuError(
-                f"ICM-45686 WHO_AM_I=0x{who:02X}，期望 0x{WHO_AM_I_ICM45686:02X}"
-            )
-        self._configure()
+        try:
+            who = self.transport.read_regs(REG_WHO_AM_I, 1)[0]
+            self._who_am_i = int(who)
+            if who != WHO_AM_I_ICM45686:
+                raise ImuError(
+                    f"ICM-45686 WHO_AM_I=0x{who:02X}，期望 0x{WHO_AM_I_ICM45686:02X}"
+                )
+            self._configure()
+        except BaseException:
+            try:
+                self.transport.close()
+            except Exception:
+                pass
+            raise
         self._seq = 0
 
     def _configure(self) -> None:
@@ -168,6 +177,9 @@ class Icm45686:
         t.write_reg(REG_ACCEL_CONFIG0, self.config.odr_code)
         # Accel + gyro low-noise mode.
         t.write_reg(REG_PWR_MGMT0, 0x0F)
+        # Make the parser assumptions explicit: 16-byte records, little-endian
+        # sensor fields, FIFO count in records (not bytes).
+        t.write_reg(REG_INTF_CONFIG0, INTF_CONFIG0_VALUE)
         # Enable the FIFO timestamp field (IPREG TOP1 0xA258 bit 0).
         t.write_bank(0xA258, t.read_bank(0xA258) | 0x01)
         # Accel + gyro + FIFO interface; 2 KB FIFO, stop on full.

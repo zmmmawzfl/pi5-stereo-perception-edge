@@ -139,46 +139,57 @@ class Picamera2Backend:
         with self._cond:
             for q in self._queues.values():
                 q.clear()
-        self._left = self._open(Picamera2, self.left_index, "left")
-        self._right = self._open(Picamera2, self.right_index, "right")
-        # 两台相机不是同时 start 的，先丢弃若干对让 AE/帧周期进入稳态。
-        # 这段仍用串行直取，避免线程启动前队列里堆满启动瞬态。
-        for _ in range(max(0, self.warmup_frames)):
-            self._grab_direct()
-        self._start_threads()
+        try:
+            self._left = self._open(Picamera2, self.left_index, "left")
+            self._right = self._open(Picamera2, self.right_index, "right")
+            # 两台相机不是同时 start 的，先丢弃若干对让 AE/帧周期进入稳态。
+            # 这段仍用串行直取，避免线程启动前队列里堆满启动瞬态。
+            for _ in range(max(0, self.warmup_frames)):
+                self._grab_direct()
+            self._start_threads()
+        except BaseException:
+            self.close()
+            raise
 
     def _open(self, Picamera2, index: int, side: str):
         cam = Picamera2(index)
-        controls = {
-            # 锁定帧周期是同步的前提；曝光默认由 AE 在周期内调整，手动时下面覆盖
-            "FrameDurationLimits": (self._frame_us, self._frame_us),
-        }
-        if self.awb_gains is not None:
-            # 关掉自动白平衡，两路用同一组增益，左右颜色才可比
-            controls["AwbEnable"] = False
-            controls["ColourGains"] = self.awb_gains
-        if self.scaler_crop is not None:
-            controls["ScalerCrop"] = self.scaler_crop
-        controls.update(self._exposure_controls())
-        # 旧路径：main=1640，再由发布端缩到 640。
-        # ISP 路径：sensor 仍出 1640 全视场，main 直接由 ISP 出 640，Python 不再 resize。
-        main_size = self.output_size if self.isp_output else (self.width, self.height)
-        extra = {"sensor": {"output_size": (self.width, self.height)}} if self.isp_output else {}
-        config = cam.create_video_configuration(
-            # libcamera 的 RGB888 在 Pi 内存中是 B,G,R；make_array 不换序。
-            main={"size": main_size, "format": "RGB888"},
-            buffer_count=self.buffer_count,
-            controls=controls,
-            **extra,
-        )
-        cam.configure(config)
-        cam.start()
-        # 等第一帧，避免 read 时 metadata 为空
-        time.sleep(0.2)
-        meta = cam.capture_metadata()
-        if "SensorTimestamp" not in meta:
-            raise CameraOpenError(f"{side} 相机 metadata 没有 SensorTimestamp")
-        return cam
+        try:
+            controls = {
+                # 锁定帧周期是同步的前提；曝光默认由 AE 在周期内调整，手动时下面覆盖
+                "FrameDurationLimits": (self._frame_us, self._frame_us),
+            }
+            if self.awb_gains is not None:
+                # 关掉自动白平衡，两路用同一组增益，左右颜色才可比
+                controls["AwbEnable"] = False
+                controls["ColourGains"] = self.awb_gains
+            if self.scaler_crop is not None:
+                controls["ScalerCrop"] = self.scaler_crop
+            controls.update(self._exposure_controls())
+            # 旧路径：main=1640，再由发布端缩到 640。
+            # ISP 路径：sensor 仍出 1640 全视场，main 直接由 ISP 出 640，Python 不再 resize。
+            main_size = self.output_size if self.isp_output else (self.width, self.height)
+            extra = {"sensor": {"output_size": (self.width, self.height)}} if self.isp_output else {}
+            config = cam.create_video_configuration(
+                # libcamera 的 RGB888 在 Pi 内存中是 B,G,R；make_array 不换序。
+                main={"size": main_size, "format": "RGB888"},
+                buffer_count=self.buffer_count,
+                controls=controls,
+                **extra,
+            )
+            cam.configure(config)
+            cam.start()
+            # 等第一帧，避免 read 时 metadata 为空
+            time.sleep(0.2)
+            meta = cam.capture_metadata()
+            if "SensorTimestamp" not in meta:
+                raise CameraOpenError(f"{side} 相机 metadata 没有 SensorTimestamp")
+            return cam
+        except BaseException:
+            try:
+                cam.close()
+            except Exception:
+                pass
+            raise
 
     def _exposure_controls(self) -> Dict[str, Any]:
         """固定曝光/增益的控制项；None 表示继续用 AE。"""

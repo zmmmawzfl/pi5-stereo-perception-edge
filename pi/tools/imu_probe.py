@@ -52,10 +52,10 @@ def main(argv=None) -> int:
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
 
-    imu = _build(args)
-    imu.start()
     samples = []
+    imu = _build(args)
     try:
+        imu.start()
         end = time.monotonic() + max(0.1, args.seconds)
         while time.monotonic() < end:
             batch = imu.read()

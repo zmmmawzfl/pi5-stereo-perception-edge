@@ -10,6 +10,7 @@ from pi.imu.icm45686 import (
     REG_FIFO_CONFIG0,
     REG_FIFO_CONFIG3,
     REG_GYRO_CONFIG0,
+    REG_INTF_CONFIG0,
     REG_PWR_MGMT0,
 )
 
@@ -65,11 +66,14 @@ class Icm45686Test(unittest.TestCase):
         self.assertEqual(transport.regs[REG_ACCEL_CONFIG0], 0x04)
         self.assertEqual(transport.regs[REG_FIFO_CONFIG3], 0x07)
         self.assertEqual(transport.regs[REG_FIFO_CONFIG0], 0x87)
+        self.assertEqual(transport.regs[REG_INTF_CONFIG0], 0x40)
         self.assertEqual(transport.banks[0xA258], 1)
 
     def test_wrong_who_am_i_fails(self):
+        transport = FakeTransport(who=0x00)
         with self.assertRaises(ImuError):
-            Icm45686(FakeTransport(who=0x00)).start()
+            Icm45686(transport).start()
+        self.assertTrue(transport.closed)
 
     def test_parse_scales_and_timestamps(self):
         records = _record(ax=1000, az=2000, gx=100, temp=10, ts=123) + \

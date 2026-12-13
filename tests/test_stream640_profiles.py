@@ -36,6 +36,12 @@ class TestStream640Profiles(unittest.TestCase):
                 cfg = load_config(CONFIGS / filename)
                 self.assertEqual((cfg.camera.fps, cfg.camera.max_skew_ms), (30, 10))
 
+    def test_default_profiles_use_the_optical_frame(self):
+        for filename in ("default.yaml", "pi_stream640_live.yaml"):
+            with self.subTest(filename=filename):
+                cfg = load_config(CONFIGS / filename)
+                self.assertEqual(cfg.pointcloud.frame_id, "camera_left_optical")
+
     def test_only_nominal_fps_and_controller_bounds_differ(self):
         for fps, filename in PROFILES:
             with self.subTest(fps=fps):

@@ -94,7 +94,7 @@ Host 先起订阅端，再起 Edge；PUB/SUB 不保留历史。默认帧端口 5
 
 | 配置 | 用途 |
 |---|---|
-| `configs/pi_stream640_live.yaml` | 30 fps、20 ms 配对门限、ISP 直出 640，默认 |
+| `configs/pi_stream640_live.yaml` | 30 fps、10 ms 配对门限、ISP 直出 640，默认 |
 | `configs/pi_stream640_live30.yaml` | 30 fps A/B 副本 |
 | `configs/pi_stream640_live40.yaml` | 40 fps，曝光约 25 ms，低光更暗 |
 | `configs/pi_stream640.yaml` | 更保守的 15 fps 基线 |

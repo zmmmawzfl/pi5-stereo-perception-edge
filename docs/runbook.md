@@ -249,7 +249,7 @@ ros2 run foxglove_bridge foxglove_bridge --ros-args -p address:=127.0.0.1 -p por
 1. 共享节点的预览默认只绑 Mac 回环。在 Mac 或转发了 8080 的授权显示机打开 `http://127.0.0.1:8080/`；每个已处理图像对更新预览。可加 `--preview-depth-range .5 4` 固定伪彩，默认自适应，不改测距。ROS 另取最新结果，`ros2 topic hz /stereo/points` 测的是实收，不等于 Pi 配置帧率或 10 Hz 上限；
 2. `ros2 topic echo /stereo/left/camera_info --once` 的 `width/height` 与深度图一致；
 3. 在原生布局中看 `/stereo/points`，Studio 1.87 的界面选 **BGR (packed)**（布局值 `colorMode=rgb`），不要选带 alpha 的模式；
-4. 固定坐标系选消息头的 `camera_left`，不需要 TF。仅在需要别的坐标系时提供真实变换；
+4. 固定坐标系选消息头的 `camera_left_optical`；只看相机本身不需要额外 TF，接 `base_link`/Nav2 时用 Host 发布的静态 TF；
 5. 分别记录源端丢弃、预览处理和 ROS 实收；旧 `live` 与 ROS 双进程仅作独立对照，不能当成当前共享节点的性能。
 
 常见故障：

@@ -48,7 +48,7 @@ SPI 先用 8 MHz、mode 0；确认 WHO_AM_I 和 FIFO 稳定后再试 24 MHz。
 合成源，不需要硬件：
 
 ```bash
-cd ~/stereo/raspberry-pi
+cd pi5-stereo-perception-edge
 .venv/bin/python -m pi.tools.imu_probe --backend synthetic --seconds 1
 ```
 
@@ -81,6 +81,9 @@ imu:
 当前 ICM 后端只支持 3200/6400 Hz、±32 g、±4000 dps；FIFO 每条 16 字节，
 2 KB FIFO 最多 128 条。`max_fifo_records` 限制单次读取量，避免一次 SPI
 事务过长。
+
+配置时会显式写 `INTF_CONFIG0`（`0x2C=0x40`）：FIFO 计数按记录而不是字节，
+传感器字段按小端解析；这两点与驱动里的 16 字节记录格式一致。
 
 ## 还没做
 
