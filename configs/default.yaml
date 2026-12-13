@@ -87,6 +87,17 @@ objects:
   min_ground_points: 800
   snap_bottom: true
 
+imu:
+  enabled: false           # 硬件接好后再开；默认不启动任何 IMU 线程
+  backend: none            # none | synthetic | icm45686
+  spi_bus: 0               # /dev/spidev0.C
+  spi_cs: 0
+  spi_speed_hz: 8000000    # 先 8 MHz，确认后再升到 24 MHz
+  odr_hz: 3200             # ICM-45686 当前只支持 3200/6400
+  accel_range_g: 32
+  gyro_range_dps: 4000
+  max_fifo_records: 64
+
 proof:
   enabled: false
   target_depths_m: "0.65,1.00,1.50"

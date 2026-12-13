@@ -11,6 +11,7 @@
 - 1640×1232 全视场 2×2 合并；默认由 ISP 直接输出 640×480，Python 不再 resize；
 - JPEG 编码 + ZMQ 发布；
 - 可选手动曝光/增益，关闭 AE 后用于真值验收和弱纹理 A/B；
+- 可选 IMU 接口（ICM-45686 SPI 探针；默认关闭，未接 VIO）；
 - 棋盘格采集、装配体检、录制和诊断工具；
 - 可选 15 / 30 / 40 fps 配置。
 
@@ -124,5 +125,6 @@ Host 先起订阅端，再起 Edge；PUB/SUB 不保留历史。默认帧端口 5
 - [接口与坐标](docs/interfaces.md)
 - [装配体检](docs/rig_check.md)
 - [联调运行手册](docs/runbook.md)
+- [IMU 接口（ICM-45686）](docs/imu.md)
 - [Host 文档](https://github.com/zmmmawzfl/pi5-stereo-perception-host)
 - [支架与硬件](hardware/README.md)

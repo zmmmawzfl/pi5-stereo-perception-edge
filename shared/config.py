@@ -328,6 +328,51 @@ class MotionConfig:
 
 
 @dataclass
+class ImuConfig:
+    """IMU transport settings; off by default until the board is wired."""
+    enabled: bool = False
+    backend: str = "none"  # none | synthetic | icm45686
+    spi_bus: int = 0
+    spi_cs: int = 0
+    spi_speed_hz: int = 8_000_000
+    odr_hz: int = 3200
+    accel_range_g: int = 32
+    gyro_range_dps: int = 4000
+    max_fifo_records: int = 64
+
+    def __post_init__(self) -> None:
+        self.enabled = bool(self.enabled)
+        self.backend = str(self.backend).lower()
+        self.spi_bus = int(self.spi_bus)
+        self.spi_cs = int(self.spi_cs)
+        self.spi_speed_hz = int(self.spi_speed_hz)
+        self.odr_hz = int(self.odr_hz)
+        self.accel_range_g = int(self.accel_range_g)
+        self.gyro_range_dps = int(self.gyro_range_dps)
+        self.max_fifo_records = int(self.max_fifo_records)
+        if self.backend not in ("none", "synthetic", "icm45686"):
+            raise ValueError(
+                f"imu.backend={self.backend!r} 不支持；可选 none/synthetic/icm45686"
+            )
+        if self.enabled and self.backend == "none":
+            raise ValueError("imu.enabled=true 时必须指定 imu.backend")
+        if self.spi_bus < 0 or self.spi_cs < 0:
+            raise ValueError("imu.spi_bus / imu.spi_cs 不能为负")
+        if not 100_000 <= self.spi_speed_hz <= 24_000_000:
+            raise ValueError("imu.spi_speed_hz 必须在 100k..24M 内")
+        if self.odr_hz <= 0:
+            raise ValueError("imu.odr_hz 必须 >0")
+        if self.backend == "icm45686" and self.odr_hz not in (3200, 6400):
+            raise ValueError("imu.backend=icm45686 时 odr_hz 只能是 3200 或 6400")
+        if self.accel_range_g <= 0 or self.gyro_range_dps <= 0:
+            raise ValueError("imu.accel_range_g / gyro_range_dps 必须 >0")
+        if self.backend == "icm45686" and (self.accel_range_g != 32 or self.gyro_range_dps != 4000):
+            raise ValueError("当前 ICM-45686 只配置 ±32 g / ±4000 dps")
+        if not 1 <= self.max_fifo_records <= 128:
+            raise ValueError("imu.max_fifo_records 必须在 1..128 内")
+
+
+@dataclass
 class ProofConfig:
     """验证用真值（仅离线合成/已知距离场景有）。"""
     enabled: bool = False
@@ -346,6 +391,7 @@ class AppConfig:
     pointcloud: PointCloudConfig = field(default_factory=PointCloudConfig)
     temporal: TemporalConfig = field(default_factory=TemporalConfig)
     motion: MotionConfig = field(default_factory=MotionConfig)
+    imu: ImuConfig = field(default_factory=ImuConfig)
     proof: ProofConfig = field(default_factory=ProofConfig)
     # 合成场景（无相机时使用）
     scene: Dict[str, Any] = field(default_factory=dict)

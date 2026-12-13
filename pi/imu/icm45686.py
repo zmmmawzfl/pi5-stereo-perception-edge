@@ -1,0 +1,235 @@
+"""Minimal ICM-45686 SPI transport and FIFO reader.
+
+This is the hardware-facing layer, not a full VIO/calibration driver.  It
+uses the 16-bit FIFO record format (header + accel + gyro + temperature +
+timestamp), enables the sensor timestamp field, and returns SI samples.
+
+The register sequence is based on the public ArduPilot Invensensev3 driver;
+it has not been validated on this project's board yet.  Treat the first
+hardware run as a probe: check WHO_AM_I, then FIFO headers, then axes/signs.
+"""
+from __future__ import annotations
+
+import math
+import struct
+import time
+from dataclasses import dataclass
+from typing import Callable, List, Optional, Protocol, Sequence
+
+from .base import ImuError, ImuInfo, ImuSample
+
+
+REG_WHO_AM_I = 0x72
+WHO_AM_I_ICM45686 = 0xE9
+REG_PWR_MGMT0 = 0x10
+REG_ACCEL_CONFIG0 = 0x1B
+REG_GYRO_CONFIG0 = 0x1C
+REG_FIFO_CONFIG0 = 0x1D
+REG_FIFO_CONFIG2 = 0x20
+REG_FIFO_CONFIG3 = 0x21
+REG_FIFO_COUNTH = 0x12
+REG_FIFO_DATA = 0x14
+REG_MISC2 = 0x7F
+REG_IREG_ADDRH = 0x7C
+REG_IREG_DATA = 0x7E
+
+FIFO_RECORD_SIZE = 16
+FIFO_HEADER = 0x68  # accel + gyro + timestamp field
+
+
+class RegisterTransport(Protocol):
+    def read_regs(self, reg: int, length: int) -> bytes: ...
+
+    def write_reg(self, reg: int, value: int) -> None: ...
+
+    def read_bank(self, address: int) -> int: ...
+
+    def write_bank(self, address: int, value: int) -> None: ...
+
+    def close(self) -> None: ...
+
+
+class SpiTransport:
+    """spidev wrapper; SPI mode 0, MSB first, /dev/spidevB.C."""
+
+    def __init__(self, bus: int = 0, cs: int = 0, speed_hz: int = 8_000_000,
+                 mode: int = 0) -> None:
+        try:
+            import spidev  # type: ignore
+        except ImportError as exc:
+            raise ImuError(
+                "需要 spidev（pip install spidev，且启用 SPI：sudo raspi-config）"
+            ) from exc
+        self._spi = spidev.SpiDev()
+        self._spi.open(int(bus), int(cs))
+        self._spi.max_speed_hz = int(speed_hz)
+        self._spi.mode = int(mode)
+        self._spi.bits_per_word = 8
+
+    def _xfer(self, data: Sequence[int]) -> List[int]:
+        return self._spi.xfer2(list(data))
+
+    def read_regs(self, reg: int, length: int) -> bytes:
+        tx = [int(reg) | 0x80] + [0] * int(length)
+        rx = self._xfer(tx)
+        return bytes(rx[1:])
+
+    def write_reg(self, reg: int, value: int) -> None:
+        self._xfer([int(reg) & 0x7F, int(value) & 0xFF])
+
+    def _wait_ireg(self) -> None:
+        for _ in range(10):
+            if self.read_regs(REG_MISC2, 1)[0] & 0x01:
+                return
+            time.sleep(0.0001)
+        raise ImuError("ICM-45686 IREG 未就绪")
+
+    def read_bank(self, address: int) -> int:
+        self._xfer([REG_IREG_ADDRH, (int(address) >> 8) & 0xFF, int(address) & 0xFF])
+        self._wait_ireg()
+        return self.read_regs(REG_IREG_DATA, 1)[0]
+
+    def write_bank(self, address: int, value: int) -> None:
+        self._xfer([
+            REG_IREG_ADDRH,
+            (int(address) >> 8) & 0xFF,
+            int(address) & 0xFF,
+            int(value) & 0xFF,
+        ])
+        self._wait_ireg()
+
+    def close(self) -> None:
+        self._spi.close()
+
+
+@dataclass(frozen=True)
+class Icm45686Config:
+    odr_hz: int = 3200
+    accel_range_g: int = 32
+    gyro_range_dps: int = 4000
+    max_fifo_records: int = 64
+
+    def __post_init__(self) -> None:
+        if int(self.odr_hz) not in (3200, 6400):
+            raise ValueError("ICM-45686 当前只支持 3200/6400 Hz FIFO ODR")
+        if int(self.accel_range_g) != 32:
+            raise ValueError("当前配置只支持 ±32 g")
+        if int(self.gyro_range_dps) != 4000:
+            raise ValueError("当前配置只支持 ±4000 dps")
+        if not 1 <= int(self.max_fifo_records) <= 128:
+            raise ValueError("max_fifo_records 必须在 1..128 内（2 KB FIFO / 16 B）")
+
+    @property
+    def odr_code(self) -> int:
+        return 0x04 if self.odr_hz == 3200 else 0x03
+
+    @property
+    def accel_scale_mps2(self) -> float:
+        return 9.80665 * float(self.accel_range_g) / 32768.0
+
+    @property
+    def gyro_scale_rad_s(self) -> float:
+        return math.radians(float(self.gyro_range_dps) / 32768.0)
+
+
+class Icm45686:
+    """ICM-45686 over a register transport (normally :class:`SpiTransport`)."""
+
+    def __init__(self, transport: RegisterTransport, config: Optional[Icm45686Config] = None,
+                 clock_ns: Callable[[], int] = time.monotonic_ns) -> None:
+        self.transport = transport
+        self.config = config or Icm45686Config()
+        self._clock_ns = clock_ns
+        self._seq = 0
+        self._who_am_i: Optional[int] = None
+
+    @classmethod
+    def open_spi(cls, bus: int = 0, cs: int = 0, speed_hz: int = 8_000_000,
+                 config: Optional[Icm45686Config] = None) -> "Icm45686":
+        return cls(SpiTransport(bus, cs, speed_hz), config)
+
+    def start(self) -> None:
+        who = self.transport.read_regs(REG_WHO_AM_I, 1)[0]
+        self._who_am_i = int(who)
+        if who != WHO_AM_I_ICM45686:
+            raise ImuError(
+                f"ICM-45686 WHO_AM_I=0x{who:02X}，期望 0x{WHO_AM_I_ICM45686:02X}"
+            )
+        self._configure()
+        self._seq = 0
+
+    def _configure(self) -> None:
+        t = self.transport
+        # Stop FIFO before changing ODR/range.
+        t.write_reg(REG_FIFO_CONFIG3, 0x00)
+        t.write_reg(REG_FIFO_CONFIG0, 0x00)
+        # ±4000 dps / ±32 g, selected FIFO ODR.
+        t.write_reg(REG_GYRO_CONFIG0, self.config.odr_code)
+        t.write_reg(REG_ACCEL_CONFIG0, self.config.odr_code)
+        # Accel + gyro low-noise mode.
+        t.write_reg(REG_PWR_MGMT0, 0x0F)
+        # Enable the FIFO timestamp field (IPREG TOP1 0xA258 bit 0).
+        t.write_bank(0xA258, t.read_bank(0xA258) | 0x01)
+        # Accel + gyro + FIFO interface; 2 KB FIFO, stop on full.
+        t.write_reg(REG_FIFO_CONFIG3, 0x07)
+        t.write_reg(REG_FIFO_CONFIG0, 0x87)
+        # Flush partial data.
+        t.write_reg(REG_FIFO_CONFIG2, 0x80)
+        t.write_reg(REG_FIFO_CONFIG2, 0x00)
+
+    def info(self) -> ImuInfo:
+        return ImuInfo(
+            name="icm45686",
+            who_am_i=self._who_am_i,
+            odr_hz=float(self.config.odr_hz),
+            accel_range_g=float(self.config.accel_range_g),
+            gyro_range_dps=float(self.config.gyro_range_dps),
+            timestamp_source="host_monotonic + raw_sensor_timestamp",
+        )
+
+    def read(self) -> List[ImuSample]:
+        raw_count = self.transport.read_regs(REG_FIFO_COUNTH, 2)
+        count = int.from_bytes(raw_count, "little")
+        if count == 0:
+            return []
+        n = min(count, self.config.max_fifo_records)
+        data = self.transport.read_regs(REG_FIFO_DATA, n * FIFO_RECORD_SIZE)
+        if len(data) < n * FIFO_RECORD_SIZE:
+            raise ImuError(f"FIFO 数据不足：要 {n * FIFO_RECORD_SIZE} 字节，收到 {len(data)}")
+        return self._parse(data[: n * FIFO_RECORD_SIZE], n)
+
+    def _parse(self, data: bytes, n: int) -> List[ImuSample]:
+        now = self._clock_ns()
+        period_ns = int(round(1_000_000_000.0 / self.config.odr_hz))
+        out: List[ImuSample] = []
+        for i in range(n):
+            rec = data[i * FIFO_RECORD_SIZE:(i + 1) * FIFO_RECORD_SIZE]
+            if (rec[0] & 0xFC) != FIFO_HEADER:
+                raise ImuError(f"ICM-45686 FIFO header 0x{rec[0]:02X}，期望 0x{FIFO_HEADER:02X}")
+            ax, ay, az, gx, gy, gz = struct.unpack_from("<6h", rec, 1)
+            temp_raw = struct.unpack_from("<b", rec, 13)[0]
+            sensor_ts = struct.unpack_from("<H", rec, 14)[0]
+            ts = now - (n - 1 - i) * period_ns
+            out.append(
+                ImuSample(
+                    timestamp_ns=ts,
+                    accel_mps2=(
+                        ax * self.config.accel_scale_mps2,
+                        ay * self.config.accel_scale_mps2,
+                        az * self.config.accel_scale_mps2,
+                    ),
+                    gyro_rad_s=(
+                        gx * self.config.gyro_scale_rad_s,
+                        gy * self.config.gyro_scale_rad_s,
+                        gz * self.config.gyro_scale_rad_s,
+                    ),
+                    temperature_c=temp_raw * 0.5 + 25.0,
+                    seq=self._seq,
+                    sensor_timestamp=sensor_ts,
+                )
+            )
+            self._seq += 1
+        return out
+
+    def stop(self) -> None:
+        self.transport.close()
