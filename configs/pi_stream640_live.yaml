@@ -7,7 +7,7 @@ camera:
   width: 1640
   height: 1232
   fps: 30
-  max_skew_ms: 20         # 30 fps 曝光 33 ms；20 ms 以内才发布
+  max_skew_ms: 10         # 30 fps 曝光 33 ms；10 ms 以内才发布
   buffer_count: 3
   # 做真值/弱纹理验收时同时打开这两项，先测再固定；30 fps 曝光上限 33333 us。
   # exposure_time_us: 20000

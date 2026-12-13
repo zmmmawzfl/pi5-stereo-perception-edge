@@ -6,7 +6,7 @@ camera:
   width: 1640
   height: 1232
   fps: 15
-  max_skew_ms: 1000       # 静态录制用宽门限；动态用 configs/pi_stream640_live.yaml（30 ms）
+  max_skew_ms: 1000       # 静态录制用宽门限；动态用 configs/pi_stream640_live.yaml（10 ms）
   buffer_count: 3
 
 sync:

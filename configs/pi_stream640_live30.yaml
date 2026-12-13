@@ -5,7 +5,7 @@ camera:
   width: 1640
   height: 1232
   fps: 30
-  max_skew_ms: 20
+  max_skew_ms: 10
   buffer_count: 3
 
 sync:
