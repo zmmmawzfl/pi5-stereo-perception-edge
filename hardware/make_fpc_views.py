@@ -24,15 +24,24 @@ PLA = np.array([206, 170, 64], float) / 255.0
 
 FONT_R = "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"
 FONT_B = "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc"
+FONT_FALLBACKS = ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",)
 
 
 def f(size, bold=False):
-    return ImageFont.truetype(FONT_B if bold else FONT_R, size)
+    for path in ((FONT_B if bold else FONT_R),) + FONT_FALLBACKS:
+        if os.path.exists(path):
+            try:
+                return ImageFont.truetype(path, size)
+            except Exception:
+                pass
+    return ImageFont.load_default()
 
 
 def load_stl(path):
     tris, cur = [], []
-    for line in open(path, "r", errors="ignore"):
+    with open(path, "r", errors="ignore") as fh:
+        lines = fh.readlines()
+    for line in lines:
         s = line.strip()
         if s.startswith("vertex"):
             a = s.split()
@@ -203,7 +212,7 @@ def main():
     def pyB(z):
         return OYB + (VMAXB - z) * SB
 
-    d.rectangle([pxB(23), pyB(44), pxB(57), pyB(6)], outline=INK, width=0)
+    d.rectangle([pxB(23), pyB(44), pxB(57), pyB(6)], outline=INK, width=2)
     # PCB 虚线框 25 x 24（x 27.5..52.5, z 14..38）
     def dashed(x0, y0, x1, y1, color=GREEN, step=7):
         x0, x1 = sorted([x0, x1])
@@ -285,7 +294,7 @@ def main():
     legend = [
         ("1  立板", "34 × 38 × 6，z 6–44；背面两条 5×9 三角筋（z 6–15）"),
         ("2  PCB 安装孔距", "21（X）× 13.25（Z）；PCB 25 × 24，前端面 z=14"),
-        ("3  立柱 / 背面螺母槽", "立柱 Ø6.5 × 1.0；螺母槽 对边 4.3 × 深 1.9"),
+        ("3  立柱 / 背面螺母槽", "立柱 Ø6.5 × 1.0；螺母槽 对边 4.3 × 深 1.9（切口 1.95，含 0.05 间隙）"),
         ("4  立板过孔", "Ø2.4，X 向长圆共 3.6（±0.6），通 6.0"),
         ("5  排线斜槽", "16 宽 × 3.5 高，斜穿 6.0；前口 z 10.5–14.0，后口 z 8.0–11.5"),
         ("6  加强筋", "5 宽 × 9 高 × 14 深（y −6 → −20），左右各一条"),
@@ -303,7 +312,7 @@ def main():
     cols = [60, 300, 380, 900, 1700]
     rows = [
         ("立板过孔（M2）", "8", "Ø2.4，X 向长圆 3.6（±0.6），深 6.0 通", "孔距 21×13.25；长圆兼容板孔 13.0–13.6"),
-        ("背面六角螺母槽", "8", "对边 4.3（对角 4.97）× 深 1.9", "槽顶留 4.05 实心；螺母从这里塞入，只受压"),
+        ("背面六角螺母槽", "8", "对边 4.3（对角 4.97）× 深 1.9（切口 1.95）", "槽顶留 4.05 实心；螺母从这里塞入，只受压"),
         ("立柱过孔", "8", "Ø2.8 × 1.0", "螺钉穿过 PCB；Ø6.5 环面压板，单颗承压 27.0 mm²"),
         ("排线斜槽", "2", "16 宽 × 3.5 高，斜穿 6.0，口沿 R1.4", "前口 z 10.5–14.0 → 后口 z 8.0–11.5，23° 斜面免支撑"),
         ("底板 1/4-20 孔", "1", "Ø6.4 通 + 六角坑 对边 11.26 × 深 5.6", "三脚架；顶留 2.4 承力：跨 11.26，打印要加支撑"),
@@ -331,6 +340,7 @@ def main():
     text((60, H - 34), "射线法自检：21 个采样点全部符合预期（槽内为空、槽上/槽下/槽两侧为实体、螺母槽与立柱环正确），"
                         "沿槽轴 0 次相交；左板镜像同样通过。", f(15), DIM)
 
+    os.makedirs(os.path.dirname(os.path.abspath(OUT)), exist_ok=True)
     im.save(OUT)
     print("saved", OUT, im.size, os.path.getsize(OUT), "bytes")
 

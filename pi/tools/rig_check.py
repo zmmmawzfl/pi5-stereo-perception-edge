@@ -23,7 +23,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
+import sys
 import time
 from typing import Optional, Tuple
 
@@ -31,6 +33,7 @@ import cv2
 import numpy as np
 
 from pi.capture.factory import build_backend
+from pi.capture.picamera2_backend import FrameSkewError
 from shared.config import load_config
 
 
@@ -54,7 +57,7 @@ def match_kp(left: np.ndarray, right: np.ndarray, max_features: int = 4000,
         return np.empty((0, 2), np.float32), np.empty((0, 2), np.float32)
     bf = cv2.BFMatcher()
     pairs = bf.knnMatch(d1, d2, k=2)
-    good = [a for a, b in pairs if a.distance < ratio * b.distance]
+    good = [m[0] for m in pairs if len(m) == 2 and m[0].distance < ratio * m[1].distance]
     if not good:
         return np.empty((0, 2), np.float32), np.empty((0, 2), np.float32)
     p1 = np.float32([k1[m.queryIdx].pt for m in good])
@@ -122,6 +125,15 @@ def epipolar_info(p1: np.ndarray, p2: np.ndarray, angle: int, w: int, h: int) ->
             "resid": resid, "axis": axis, "flat": bool(flat)}
 
 
+def _clear_win(best: dict, second: Optional[dict]) -> bool:
+    """最佳旋转假设是否明显胜出（零残差时 0==0 不算胜出）。"""
+    if second is None:
+        return True
+    if best["resid"] <= 0:
+        return second["resid"] > 0.0
+    return second["resid"] >= ROT_WIN_RATIO * best["resid"]
+
+
 def summarize(left: np.ndarray, right: np.ndarray, max_features: int = 4000,
               pixel_um: float = DEFAULT_PIXEL_UM) -> dict:
     """判定：基线方向 / 两模组互差 180°/90° / 垂直轴对不齐 / 点数不足。"""
@@ -183,7 +195,7 @@ def summarize(left: np.ndarray, right: np.ndarray, max_features: int = 4000,
         "perp_offset_px": round(perp_med, 2),
     })
 
-    clear_win = (second is None) or (second["resid"] >= ROT_WIN_RATIO * best["resid"])
+    clear_win = _clear_win(best, second)
 
     if best["angle"] == 180 and clear_win:
         out["verdict"] = "flipped_180"
@@ -272,29 +284,52 @@ def _detect_board(gray: np.ndarray, pattern: Tuple[int, int], scale: float = 0.5
 
 
 def board_baseline(left: np.ndarray, right: np.ndarray, pattern: Tuple[int, int],
-                   square_mm: float, nominal_mm: float = 80.0) -> dict:
-    """用画面里的标定板反推基线长度：已知方格边长，两块板的视差就能换算成毫米。
+                   square_mm: float, nominal_mm: float = 80.0,
+                   axis: Optional[str] = None) -> dict:
+    """用画面里的标定板反推基线长度：已知方格边长，四角视差换算成毫米。
 
-    原理：长边 8 格 = 8*square_mm，在左图里量出它有多少像素 (L_px)，四角的视差中位 d
-    满足 d = B * L_px / (8*square_mm)，于是 B = d * 8*square_mm / L_px
-    —— 与焦距、距离都无关。这是「打印件基线是不是真的 80 mm」的独立体检。
+    原理：长边 N 格 = N*square_mm（N 由 pattern 长边内角点数-1 得到），在左图里量出
+    它有多少像素 (L_px)，四个外角沿基线方向的视差中位 d 满足
+        d = B * L_px / (N*square_mm)  =>  B = d * N*square_mm / L_px
+    与焦距、距离都无关。只取基线轴分量，垂直方向的整体偏移不计入 d。
+    axis='x'/'y' 通常传 summarize 得到的 baseline_axis；不传时按四角位移主方向选。
     """
+    cols, rows = int(pattern[0]), int(pattern[1])
+    if cols < 2 or rows < 2:
+        return {"found": False, "why": "pattern 每边至少 2 个内角点"}
+    if not math.isfinite(square_mm) or square_mm <= 0:
+        return {"found": False, "why": "square_mm 必须为正数"}
+    if not math.isfinite(nominal_mm) or nominal_mm < 0:
+        return {"found": False, "why": "nominal_mm 不能为负"}
+    if axis not in (None, "x", "y"):
+        return {"found": False, "why": f"axis 只能是 x/y，收到 {axis}"}
     gl = left if left.ndim == 2 else cv2.cvtColor(left, cv2.COLOR_BGR2GRAY)
     gr = right if right.ndim == 2 else cv2.cvtColor(right, cv2.COLOR_BGR2GRAY)
-    cl, _ = _detect_board(gl, pattern)
-    cr, _ = _detect_board(gr, pattern)
+    pat = (cols, rows)
+    cl, _ = _detect_board(gl, pat)
+    cr, _ = _detect_board(gr, pat)
     if cl is None or cr is None:
-        return {"found": False,
-                "why": "左/右至少有一只没检出完整棋盘" if cl is None or cr is None else ""}
-    long_px = float(np.linalg.norm(cl[pattern[0] - 1] - cl[0]))     # 沿 9 那一轴 8 格
+        return {"found": False, "why": "左/右至少有一只没检出完整棋盘"}
+    if cols >= rows:
+        long_px = float(np.linalg.norm(cl[cols - 1] - cl[0]))
+        long_cells = cols - 1
+    else:
+        long_px = float(np.linalg.norm(cl[(rows - 1) * cols] - cl[0]))
+        long_cells = rows - 1
     if long_px < 20:
         return {"found": False, "why": "棋盘太小（%.0f px），离远点再测" % long_px}
-    d = float(np.median(np.linalg.norm(cr - cl, axis=1)))
-    baseline_mm = d * 8.0 * square_mm / long_px
+    idx = [0, cols - 1, cols * rows - 1, cols * (rows - 1)]
+    disp = cr[idx] - cl[idx]
+    if axis is None:
+        mdx = float(np.median(disp[:, 0]))
+        mdy = float(np.median(disp[:, 1]))
+        axis = "x" if abs(mdx) >= abs(mdy) else "y"
+    d = abs(float(np.median(disp[:, 0] if axis == "x" else disp[:, 1])))
+    baseline_mm = d * float(long_cells) * float(square_mm) / long_px
     return {"found": True, "board_long_px": round(long_px, 1), "disparity_px": round(d, 2),
+            "disparity_axis": axis, "long_cells": int(long_cells),
             "baseline_mm": round(baseline_mm, 1), "nominal_mm": nominal_mm,
             "ratio": round(baseline_mm / nominal_mm, 3) if nominal_mm else None}
-
 
 def annotate(left: np.ndarray, right: np.ndarray, dx: np.ndarray, dy: np.ndarray,
              info: dict) -> np.ndarray:
@@ -324,6 +359,7 @@ def annotate(left: np.ndarray, right: np.ndarray, dx: np.ndarray, dy: np.ndarray
 def main(argv: Optional[list] = None) -> int:
     ap = argparse.ArgumentParser(description="双目装配体检：基线方向 / 模组是否装反")
     ap.add_argument("--backend", default="picamera2")
+    ap.add_argument("--replay-dir", default=None, help="--backend replay 时指定录制目录")
     ap.add_argument("--width", type=int, default=1640)
     ap.add_argument("--height", type=int, default=1232)
     ap.add_argument("--fps", type=int, default=30)
@@ -341,40 +377,110 @@ def main(argv: Optional[list] = None) -> int:
     ap.add_argument("--out", default="runs/rig_check")
     args = ap.parse_args(argv)
 
-    cfg = load_config(None, {
-        "camera.backend": args.backend,
-        "camera.width": args.width,
-        "camera.height": args.height,
-        "camera.fps": args.fps,
-    })
-    backend = build_backend(cfg)
-    backend.start()
+    try:
+        if args.frames < 1:
+            raise ValueError("--frames 必须 >= 1")
+        if args.width <= 0 or args.height <= 0:
+            raise ValueError("--width/--height 必须 > 0")
+        if args.fps <= 0:
+            raise ValueError("--fps 必须 > 0")
+        if not math.isfinite(args.max_skew_ms) or args.max_skew_ms <= 0:
+            raise ValueError("--max-skew-ms 必须为正数")
+        if args.max_features <= 0:
+            raise ValueError("--max-features 必须 > 0")
+        if not math.isfinite(args.pixel_um) or args.pixel_um <= 0:
+            raise ValueError("--pixel-um 必须为正数")
+        if not math.isfinite(args.square_mm) or args.square_mm <= 0:
+            raise ValueError("--square-mm 必须为正数")
+        if not math.isfinite(args.nominal_baseline_mm) or args.nominal_baseline_mm <= 0:
+            raise ValueError("--nominal-baseline-mm 必须为正数")
+        if not str(args.out).strip():
+            raise ValueError("--out 不能为空")
+        board_pattern: Optional[Tuple[int, int]] = None
+        if args.board and args.board.lower() != "none":
+            parts = str(args.board).strip().lower().replace("×", "x").split("x")
+            if len(parts) != 2:
+                raise ValueError("--board 需为 CxR（例如 9x6）或 none")
+            bcols, brows = int(parts[0]), int(parts[1])
+            if bcols < 2 or brows < 2:
+                raise ValueError("--board 每边至少 2 个内角点")
+            board_pattern = (bcols, brows)
+        if str(args.backend).lower() == "replay" and not args.replay_dir:
+            raise ValueError("--backend replay 需要同时给 --replay-dir")
+    except (ValueError, TypeError) as exc:
+        print(f"[rig_check] 参数错误：{exc}", file=sys.stderr)
+        return 2
+
+    try:
+        cfg = load_config(None, {
+            "camera.backend": args.backend,
+            "camera.width": args.width,
+            "camera.height": args.height,
+            "camera.fps": args.fps,
+            "camera.max_skew_ms": args.max_skew_ms,
+        })
+    except (OSError, ValueError) as exc:
+        print(f"[rig_check] 配置错误：{exc}", file=sys.stderr)
+        return 2
+    backend = None
     best, best_skew = None, 1e18
+    frames_read = 0
     t0 = time.time()
     try:
-        for _ in range(max(1, args.frames)):
-            pair = backend.read(strict=False)
-            skew = abs(pair.ts_diff_ns) / 1e6
-            if args.ignore_skew:
-                best, best_skew = pair, skew
-            elif skew < best_skew:
-                best, best_skew = pair, skew
-            if best_skew <= args.max_skew_ms:
+        if str(args.backend).lower() == "replay":
+            backend = build_backend(cfg, replay_root=args.replay_dir)
+        else:
+            backend = build_backend(cfg)
+        backend.start()
+        for _ in range(args.frames):
+            try:
+                pair = backend.read(strict=False)
+            except StopIteration:
+                print("[rig_check] 回放数据已耗尽", file=sys.stderr)
                 break
+            except FrameSkewError as exc:
+                print(f"[rig_check] 读取帧对失败（跳过）：{exc}", file=sys.stderr)
+                continue
+            if pair is None:
+                break
+            frames_read += 1
+            skew = abs(pair.ts_diff_ns) / 1e6
+            # ignore-skew 也按最小时间戳差选帧（不能每帧覆盖成“最后一帧”）。
+            if skew < best_skew:
+                best, best_skew = pair, skew
+            if (not args.ignore_skew) and best_skew <= args.max_skew_ms:
+                break
+    except (OSError, ValueError, RuntimeError) as exc:
+        print(f"[rig_check] 采集失败：{exc}", file=sys.stderr)
+        return 2
     finally:
-        backend.close()
+        if backend is not None:
+            try:
+                backend.close()
+            except Exception:
+                pass
 
     if best is None:
-        print("没拍到帧"); return 2
+        print("没拍到帧")
+        return 2
+    if (not args.ignore_skew) and best_skew > args.max_skew_ms:
+        print(
+            f"[rig_check] 拍到 {frames_read} 帧，最小时间戳差 {best_skew:.3f} ms 仍超过 "
+            f"--max-skew-ms {args.max_skew_ms:.3f} ms；静态采集可加 --ignore-skew"
+            f"（仍按最小时间戳差选帧）",
+            file=sys.stderr,
+        )
+        return 2
     os.makedirs(args.out, exist_ok=True)
     left, right = best.left, best.right     # CapturedPair 两眼都是 OpenCV BGR，无需再换通道
 
     dx, dy = match_points(left, right, args.max_features)
     info = summarize(left, right, args.max_features, args.pixel_um)
-    if args.board and args.board.lower() != "none":
-        pat = tuple(int(v) for v in args.board.lower().split("x"))
-        info["board"] = board_baseline(left, right, pat, args.square_mm,
-                                       args.nominal_baseline_mm)
+    if board_pattern is not None:
+        info["board"] = board_baseline(
+            left, right, board_pattern, args.square_mm, args.nominal_baseline_mm,
+            axis=info.get("baseline_axis"),
+        )
         if info["board"].get("found"):
             ratio = info["board"]["ratio"]
             if ratio is not None and abs(ratio - 1.0) > 0.25:
@@ -384,7 +490,9 @@ def main(argv: Optional[list] = None) -> int:
                     % (info["board"]["baseline_mm"], args.nominal_baseline_mm,
                        100.0 * (ratio - 1.0)))
     info["skew_ms"] = round(best_skew, 3)
-    info["frames_used"] = args.frames
+    info["frames_used"] = frames_read
+    info["frames_requested"] = args.frames
+    info["ignore_skew"] = bool(args.ignore_skew)
     info["elapsed_s"] = round(time.time() - t0, 2)
     info["out"] = args.out
 

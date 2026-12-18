@@ -27,13 +27,25 @@ def load_stl(path):
     return np.array(tris, dtype=np.float64)
 
 
+def parse_hex(text):
+    h = text.lstrip('#')
+    if len(h) == 3:
+        h = ''.join(c * 2 for c in h)
+    if len(h) != 6:
+        raise ValueError(f"颜色必须是 3 或 6 位十六进制：{text!r}")
+    try:
+        return np.array([int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)], float) / 255.0
+    except ValueError:
+        raise ValueError(f"颜色必须是 3 或 6 位十六进制：{text!r}") from None
+
+
 def parse_spec(spec):
+    if ':' not in spec:
+        raise ValueError(f"模型参数必须是 路径:颜色，收到 {spec!r}")
     path, hexcol = spec.rsplit(':', 1)
-    hexcol = hexcol.lstrip('#')
-    if len(hexcol) == 3:
-        hexcol = ''.join(c * 2 for c in hexcol)
-    col = np.array([int(hexcol[0:2], 16), int(hexcol[2:4], 16), int(hexcol[4:6], 16)], float) / 255.0
-    return path, col
+    if not path.strip():
+        raise ValueError(f"模型参数缺少路径：{spec!r}")
+    return path, parse_hex(hexcol)
 
 
 def rot(yaw, pitch):
@@ -46,6 +58,8 @@ def rot(yaw, pitch):
 
 def main():
     args = sys.argv[1:]
+    if not args:
+        raise ValueError("用法: render_stl.py OUT [模型:颜色 ...] [--yaw 角度] [--pitch 角度] [--size WxH] [--bg 颜色] [--title 标题]")
     out = args.pop(0)
     specs, yaw, pitch, size = [], 35.0, 22.0, (1600, 1100)
     bg = np.array([0.97, 0.96, 0.94])
@@ -60,8 +74,7 @@ def main():
             w, h = args.pop(0).split('x')
             size = (int(w), int(h))
         elif a == '--bg':
-            h6 = args.pop(0).lstrip('#')
-            bg = np.array([int(h6[0:2], 16), int(h6[2:4], 16), int(h6[4:6], 16)], float) / 255.0
+            bg = parse_hex(args.pop(0))
         elif a == '--title':
             title = args.pop(0)
         else:
@@ -76,6 +89,8 @@ def main():
         T = load_stl(path)
         P = T.reshape(-1, 3) @ R.T
         parts.append((P.reshape(-1, 3, 3), col))
+    if not parts:
+        raise ValueError("至少需要一个 模型:颜色 参数")
     allp = np.concatenate([p[0].reshape(-1, 3) for p in parts], 0)
     lo, hi = allp.min(0), allp.max(0)
     ctr = (lo + hi) / 2.0
@@ -85,7 +100,10 @@ def main():
 
     ss = 2  # 超采样
     Wb, Hb = W * ss, H * ss
-    scale = min(Wb * (1 - 2 * margin) / span[0], Hb * (1 - 2 * margin) / span[1])
+    denom = [float(s) if float(s) > 1e-9 else np.inf for s in span]
+    if not np.isfinite(denom).any():
+        raise ValueError("模型在投影平面内没有跨度，无法渲染")
+    scale = min(Wb * (1 - 2 * margin) / denom[0], Hb * (1 - 2 * margin) / denom[1])
     img = np.tile(bg, (Hb, Wb, 1))
     zbuf = np.full((Hb, Wb), -1e18)   # 相机在 +z 方向：z 越大越近
 
@@ -140,9 +158,14 @@ def main():
         except Exception:
             font = ImageFont.load_default()
         d.text((28, 22), title, fill=(40, 40, 40), font=font)
+    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     im.save(out)
     print('wrote', out, im.size)
 
 
 if __name__ == '__main__':
-    main()
+    try:
+        main()
+    except ValueError as exc:
+        print(f'render_stl: {exc}', file=sys.stderr)
+        raise SystemExit(2)

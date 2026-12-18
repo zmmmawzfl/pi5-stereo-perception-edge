@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import asdict, dataclass, field, fields, is_dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Type, TypeVar, get_type_hints
@@ -44,14 +45,48 @@ class CameraConfig:
     right_index: int = 1
 
     def __post_init__(self) -> None:
+        self.width = int(self.width)
+        self.height = int(self.height)
+        self.fps = int(self.fps)
+        self.buffer_count = int(self.buffer_count)
+        if self.width <= 0 or self.height <= 0:
+            raise ValueError("camera.width/height 必须为正整数")
+        if self.fps <= 0:
+            raise ValueError("camera.fps 必须为正整数")
+        if self.buffer_count < 1:
+            raise ValueError("camera.buffer_count 必须 >= 1")
+        self.backend = str(self.backend).lower()
+        if self.backend not in ("auto", "picamera2", "synthetic", "replay"):
+            raise ValueError(
+                f"camera.backend={self.backend!r} 不支持；可选 auto/picamera2/synthetic/replay"
+            )
+        self.left_index = int(self.left_index)
+        self.right_index = int(self.right_index)
+        if self.left_index < 0 or self.right_index < 0:
+            raise ValueError("camera.left_index/right_index 不能为负")
+        if self.left_index == self.right_index:
+            raise ValueError("camera.left_index 和 right_index 必须不同")
+        if self.max_skew_ms is not None:
+            self.max_skew_ms = float(self.max_skew_ms)
+            if not math.isfinite(self.max_skew_ms) or self.max_skew_ms <= 0:
+                raise ValueError("camera.max_skew_ms 必须为正数（或 None 自动）")
+        if self.awb_gains is not None:
+            try:
+                gains = [float(v) for v in self.awb_gains]
+            except (TypeError, ValueError) as exc:
+                raise ValueError("camera.awb_gains 必须是两个正数") from exc
+            if len(gains) != 2 or any(not math.isfinite(g) or g <= 0 for g in gains):
+                raise ValueError("camera.awb_gains 必须是两个正数")
+            self.awb_gains = gains
         if (self.exposure_time_us is None) != (self.analogue_gain is None):
             raise ValueError("camera.exposure_time_us 和 camera.analogue_gain 必须同时设置")
         if self.exposure_time_us is not None:
             self.exposure_time_us = int(self.exposure_time_us)
             self.analogue_gain = float(self.analogue_gain)
-            if self.exposure_time_us <= 0 or self.analogue_gain <= 0:
+            if (self.exposure_time_us <= 0 or not math.isfinite(self.analogue_gain)
+                    or self.analogue_gain <= 0):
                 raise ValueError("camera.exposure_time_us / analogue_gain 必须 >0")
-            max_exposure = 1_000_000.0 / max(1, int(self.fps))
+            max_exposure = 1_000_000.0 / self.fps
             if self.exposure_time_us > max_exposure:
                 raise ValueError(
                     f"camera.exposure_time_us={self.exposure_time_us} 超过 {self.fps} fps 的帧周期 "
@@ -70,6 +105,10 @@ class CameraConfig:
                 raise ValueError(
                     f"camera.scaler_crop 必须是 [x>=0, y>=0, w>0, h>0]，当前 {self.scaler_crop!r}"
                 )
+            if values[0] + values[2] > self.width or values[1] + values[3] > self.height:
+                raise ValueError(
+                    f"camera.scaler_crop 超出采集尺寸 {self.width}x{self.height}: {self.scaler_crop!r}"
+                )
 
 
 @dataclass
@@ -82,6 +121,22 @@ class SyncConfig:
     # 必须覆盖相机标称周期：15 fps = 66_667 us。旧值 40_000 会让 15 fps
     # 配置永远卡在 max，P 控制器无法收敛，左右目相位持续漂移。
     max_frame_us: int = 120_000
+
+    def __post_init__(self) -> None:
+        self.enabled = bool(self.enabled)
+        self.kp = float(self.kp)
+        if not math.isfinite(self.kp) or not (0.0 < self.kp < 1.0):
+            raise ValueError("sync.kp 必须在 (0, 1) 内")
+        self.target_offset_ns = int(self.target_offset_ns)
+        self.max_step_us = int(self.max_step_us)
+        self.min_frame_us = int(self.min_frame_us)
+        self.max_frame_us = int(self.max_frame_us)
+        if not math.isfinite(float(self.max_step_us)) or self.max_step_us <= 0:
+            raise ValueError("sync.max_step_us 必须为正数")
+        if self.min_frame_us <= 0:
+            raise ValueError("sync.min_frame_us 必须为正数")
+        if self.max_frame_us <= self.min_frame_us:
+            raise ValueError("sync.max_frame_us 必须大于 sync.min_frame_us")
 
 
 @dataclass
@@ -104,6 +159,20 @@ class StreamConfig:
     publish_queue: int = 2
 
     def __post_init__(self) -> None:
+        self.transport = str(self.transport).lower()
+        if self.transport not in ("zmq", "none", "file"):
+            raise ValueError(
+                f"stream.transport={self.transport!r} 不支持；可选 zmq/none/file"
+            )
+        self.endpoint = "" if self.endpoint is None else str(self.endpoint)
+        if self.transport == "zmq" and not self.endpoint.strip():
+            raise ValueError("stream.transport=zmq 时 stream.endpoint 不能为空")
+        if int(self.raw_max_pairs) < 0:
+            raise ValueError("stream.raw_max_pairs 不能为负")
+        self.raw_max_pairs = int(self.raw_max_pairs)
+        self.h264_bitrate_kbps = int(self.h264_bitrate_kbps)
+        if self.h264_bitrate_kbps <= 0:
+            raise ValueError("stream.h264_bitrate_kbps 必须为正数")
         self.encoding = str(self.encoding).lower()
         if self.encoding not in ("jpeg", "raw_bgr8"):
             raise ValueError(
@@ -129,6 +198,22 @@ class CalibConfig:
     min_views: int = 10
     clahe: bool = False
     calib_path: str = "data/calib/stereo_calib.npz"
+
+    def __post_init__(self) -> None:
+        self.pattern_cols = int(self.pattern_cols)
+        self.pattern_rows = int(self.pattern_rows)
+        if self.pattern_cols < 2 or self.pattern_rows < 2:
+            raise ValueError("calib.pattern_cols/pattern_rows 每边至少 2 个内角点")
+        self.square_mm = float(self.square_mm)
+        if not math.isfinite(self.square_mm) or self.square_mm <= 0:
+            raise ValueError("calib.square_mm 必须为正数")
+        self.min_views = int(self.min_views)
+        if self.min_views < 1:
+            raise ValueError("calib.min_views 必须 >= 1")
+        self.clahe = bool(self.clahe)
+        self.calib_path = str(self.calib_path or "").strip()
+        if not self.calib_path:
+            raise ValueError("calib.calib_path 不能为空")
 
 
 @dataclass
@@ -175,6 +260,16 @@ class SgbmConfig:
 
     def __post_init__(self) -> None:
         self.fuse_texture_gate = bool(self.fuse_texture_gate)
+        self.min_disparity = int(self.min_disparity)
+        self.num_disparities = int(self.num_disparities)
+        if self.min_disparity < 0:
+            raise ValueError("sgbm.min_disparity 不能为负")
+        if not math.isfinite(float(self.wls_lambda)) or not math.isfinite(float(self.wls_sigma_color)):
+            raise ValueError("sgbm.wls_lambda / wls_sigma_color 需为有限正数")
+        if not math.isfinite(float(self.min_depth_m)):
+            raise ValueError("sgbm.min_depth_m 必须为有限数")
+        if not math.isfinite(float(self.scale)):
+            raise ValueError("sgbm.scale 必须为有限数")
         self.postprocess = str(self.postprocess).lower()
         if self.postprocess not in ("none", "median", "wls"):
             raise ValueError(f"sgbm.postprocess 需为 none/median/wls，当前 {self.postprocess!r}")
@@ -190,6 +285,10 @@ class SgbmConfig:
             raise ValueError(f"sgbm.scale 必须在 (0,1] 内，当前 {self.scale}")
         if int(self.num_disparities) <= 0 or int(self.num_disparities) % 16 != 0:
             raise ValueError(f"sgbm.num_disparities 必须是 16 的倍数，当前 {self.num_disparities}")
+        if self.min_disparity >= self.num_disparities:
+            raise ValueError(
+                f"sgbm.min_disparity={self.min_disparity} 必须小于 num_disparities={self.num_disparities}"
+            )
         if self.scale != 1.0 and int(self.min_disparity) != 0:
             raise ValueError("sgbm.scale<1 时要求 min_disparity=0，避免视差尺度换算歧义")
         if self.roi_xywh:
@@ -403,6 +502,8 @@ class AppConfig:
 def _construct(cls: Type[T], data: Mapping[str, Any]) -> T:
     if not is_dataclass(cls):
         raise TypeError(f"{cls} 不是 dataclass")
+    if not isinstance(data, Mapping):
+        raise ValueError(f"{cls.__name__} 配置必须是映射，收到 {type(data).__name__}")
     known = {f.name: f for f in fields(cls)}
     hints = get_type_hints(cls)
     unknown = set(data) - set(known)
@@ -454,9 +555,19 @@ def load_config(path: Optional[str | Path] = None, overrides: Optional[Mapping[s
 
 
 def _deep_update(target: Dict[str, Any], path: list[str], value: Any) -> None:
+    if not path:
+        return
     cur = target
     for key in path[:-1]:
-        cur = cur.setdefault(key, {})
+        nxt = cur.get(key)
+        if nxt is None:
+            nxt = {}
+            cur[key] = nxt
+        elif not isinstance(nxt, dict):
+            raise ValueError(
+                f"配置路径 {'.'.join(path)} 冲突：{key!r} 不是映射"
+            )
+        cur = nxt
     cur[path[-1]] = value
 
 

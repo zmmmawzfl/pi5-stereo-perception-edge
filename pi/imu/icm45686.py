@@ -13,6 +13,7 @@ from __future__ import annotations
 import math
 import struct
 import time
+import warnings
 from dataclasses import dataclass
 from typing import Callable, List, Optional, Protocol, Sequence
 
@@ -37,6 +38,10 @@ REG_IREG_DATA = 0x7E
 FIFO_RECORD_SIZE = 16
 FIFO_HEADER = 0x68  # accel + gyro + timestamp field
 INTF_CONFIG0_VALUE = 0x40  # FIFO count in records, sensor data little-endian
+# 2 KB FIFO at 16 B/record; config allows at most 128 records per batch.
+FIFO_CAPACITY_RECORDS = 128
+_MAX_RECORDS_PER_READ = 512
+_MAX_BATCHES_PER_READ = 512
 
 
 class RegisterTransport(Protocol):
@@ -63,17 +68,35 @@ class SpiTransport:
                 "需要 spidev（pip install spidev，且启用 SPI：sudo raspi-config）"
             ) from exc
         self._spi = spidev.SpiDev()
-        self._spi.open(int(bus), int(cs))
-        self._spi.max_speed_hz = int(speed_hz)
-        self._spi.mode = int(mode)
-        self._spi.bits_per_word = 8
+        opened = False
+        try:
+            self._spi.open(int(bus), int(cs))
+            opened = True
+            self._spi.max_speed_hz = int(speed_hz)
+            self._spi.mode = int(mode)
+            self._spi.bits_per_word = 8
+        except BaseException:
+            if opened:
+                try:
+                    self._spi.close()
+                except Exception:
+                    pass
+            raise
+        self._closed = False
 
     def _xfer(self, data: Sequence[int]) -> List[int]:
         return self._spi.xfer2(list(data))
 
     def read_regs(self, reg: int, length: int) -> bytes:
-        tx = [int(reg) | 0x80] + [0] * int(length)
+        n = int(length)
+        if n < 0:
+            raise ImuError(f"SPI 读取长度非法：{length}")
+        tx = [int(reg) | 0x80] + [0] * n
         rx = self._xfer(tx)
+        if len(rx) != len(tx):
+            raise ImuError(
+                f"SPI 短读：寄存器 0x{int(reg):02X} 期望 {len(tx)} 字节，收到 {len(rx)}"
+            )
         return bytes(rx[1:])
 
     def write_reg(self, reg: int, value: int) -> None:
@@ -89,7 +112,10 @@ class SpiTransport:
     def read_bank(self, address: int) -> int:
         self._xfer([REG_IREG_ADDRH, (int(address) >> 8) & 0xFF, int(address) & 0xFF])
         self._wait_ireg()
-        return self.read_regs(REG_IREG_DATA, 1)[0]
+        data = self.read_regs(REG_IREG_DATA, 1)
+        if not data:
+            raise ImuError("SPI 短读：IREG 数据为空")
+        return data[0]
 
     def write_bank(self, address: int, value: int) -> None:
         self._xfer([
@@ -101,6 +127,9 @@ class SpiTransport:
         self._wait_ireg()
 
     def close(self) -> None:
+        if getattr(self, "_closed", False):
+            return
+        self._closed = True
         self._spi.close()
 
 
@@ -144,6 +173,16 @@ class Icm45686:
         self._clock_ns = clock_ns
         self._seq = 0
         self._who_am_i: Optional[int] = None
+        self._started = False
+        self._closed = False
+        # FIFO 健康计数：供诊断/探针读取，不改变样本语义。
+        self.backlog_events = 0
+        self.max_backlog_records = 0
+        self.overflow_events = 0
+        self.header_errors = 0
+        self.short_reads = 0
+        self.truncated_reads = 0
+        self.max_fifo_count = 0
 
     @classmethod
     def open_spi(cls, bus: int = 0, cs: int = 0, speed_hz: int = 8_000_000,
@@ -151,6 +190,10 @@ class Icm45686:
         return cls(SpiTransport(bus, cs, speed_hz), config)
 
     def start(self) -> None:
+        if self._started:
+            return
+        if self._closed:
+            raise ImuError("ICM-45686 已关闭，不能复用同一对象；请重新创建")
         try:
             who = self.transport.read_regs(REG_WHO_AM_I, 1)[0]
             self._who_am_i = int(who)
@@ -160,12 +203,15 @@ class Icm45686:
                 )
             self._configure()
         except BaseException:
+            self._started = False
+            self._closed = True
             try:
                 self.transport.close()
             except Exception:
                 pass
             raise
         self._seq = 0
+        self._started = True
 
     def _configure(self) -> None:
         t = self.transport
@@ -200,23 +246,104 @@ class Icm45686:
         )
 
     def read(self) -> List[ImuSample]:
-        raw_count = self.transport.read_regs(REG_FIFO_COUNTH, 2)
-        count = int.from_bytes(raw_count, "little")
-        if count == 0:
+        """排空当前 FIFO 中所有可用记录并返回样本。
+
+        单次 ``read()`` 会按 ``max_fifo_records`` 分批循环读取，直到 FIFO
+        计数为 0（或达到安全上限），因此积压不会被留到下一次调用。所有
+        返回样本共用同一次读完后采样的 ``now``，按 ODR 周期从后向前锚定，
+        避免积压分批时后一批旧样本被重新标成“现在”。
+
+        读前计数 >= 2 KB FIFO 容量（128 条）时视为可能已溢出丢样并发出
+        ``RuntimeWarning``；计数超过单批上限时累计 backlog 统计。
+        """
+        batches: List[bytes] = []
+        total = 0
+        first_count: Optional[int] = None
+        max_count = 0
+        remaining = 0
+        while True:
+            count = self._read_fifo_count()
+            if count == 0:
+                break
+            if first_count is None:
+                first_count = count
+            max_count = max(max_count, count)
+            if total >= _MAX_RECORDS_PER_READ or len(batches) >= _MAX_BATCHES_PER_READ:
+                remaining = count
+                break
+            n = min(
+                count,
+                self.config.max_fifo_records,
+                _MAX_RECORDS_PER_READ - total,
+            )
+            if n <= 0:
+                remaining = count
+                break
+            data = self.transport.read_regs(REG_FIFO_DATA, n * FIFO_RECORD_SIZE)
+            if data is None or len(data) < n * FIFO_RECORD_SIZE:
+                self.short_reads += 1
+                self._flush_fifo()
+                got = 0 if data is None else len(data)
+                raise ImuError(f"FIFO 数据不足：要 {n * FIFO_RECORD_SIZE} 字节，收到 {got}")
+            batches.append(bytes(data[: n * FIFO_RECORD_SIZE]))
+            total += n
+        if first_count is None:
             return []
-        n = min(count, self.config.max_fifo_records)
-        data = self.transport.read_regs(REG_FIFO_DATA, n * FIFO_RECORD_SIZE)
-        if len(data) < n * FIFO_RECORD_SIZE:
-            raise ImuError(f"FIFO 数据不足：要 {n * FIFO_RECORD_SIZE} 字节，收到 {len(data)}")
-        return self._parse(data[: n * FIFO_RECORD_SIZE], n)
+        self.max_fifo_count = max(self.max_fifo_count, max_count)
+        if first_count >= FIFO_CAPACITY_RECORDS:
+            self.overflow_events += 1
+            warnings.warn(
+                f"ICM-45686 FIFO 读前已有 {first_count} 条（容量 {FIFO_CAPACITY_RECORDS} 条/2KB），"
+                f"可能已溢出丢样；本次已排空 {total} 条",
+                RuntimeWarning,
+                stacklevel=2,
+            )
+        if first_count > self.config.max_fifo_records:
+            self.backlog_events += 1
+            self.max_backlog_records = max(
+                self.max_backlog_records,
+                first_count - self.config.max_fifo_records,
+            )
+        if remaining:
+            self.truncated_reads += 1
+            warnings.warn(
+                f"ICM-45686 FIFO 积压超过单次排空上限（本次 {total} 条，仍有约 {remaining} 条未读）",
+                RuntimeWarning,
+                stacklevel=2,
+            )
+        return self._parse(b"".join(batches), total)
+
+    def _read_fifo_count(self) -> int:
+        raw = self.transport.read_regs(REG_FIFO_COUNTH, 2)
+        if raw is None or len(raw) < 2:
+            self.short_reads += 1
+            self._flush_fifo()
+            got = 0 if raw is None else len(raw)
+            raise ImuError(f"FIFO 计数读取不足：期望 2 字节，收到 {got}")
+        return int.from_bytes(bytes(raw[:2]), "little")
+
+    def _flush_fifo(self) -> None:
+        try:
+            self.transport.write_reg(REG_FIFO_CONFIG2, 0x80)
+            self.transport.write_reg(REG_FIFO_CONFIG2, 0x00)
+        except Exception:
+            pass
 
     def _parse(self, data: bytes, n: int) -> List[ImuSample]:
+        if len(data) < n * FIFO_RECORD_SIZE:
+            self.short_reads += 1
+            raise ImuError(
+                f"FIFO 数据不足：要 {n * FIFO_RECORD_SIZE} 字节，收到 {len(data)}"
+            )
         now = self._clock_ns()
         period_ns = int(round(1_000_000_000.0 / self.config.odr_hz))
         out: List[ImuSample] = []
+        seq = self._seq
         for i in range(n):
             rec = data[i * FIFO_RECORD_SIZE:(i + 1) * FIFO_RECORD_SIZE]
             if (rec[0] & 0xFC) != FIFO_HEADER:
+                self.header_errors += 1
+                self._flush_fifo()
                 raise ImuError(f"ICM-45686 FIFO header 0x{rec[0]:02X}，期望 0x{FIFO_HEADER:02X}")
             ax, ay, az, gx, gy, gz = struct.unpack_from("<6h", rec, 1)
             temp_raw = struct.unpack_from("<b", rec, 13)[0]
@@ -236,12 +363,17 @@ class Icm45686:
                         gz * self.config.gyro_scale_rad_s,
                     ),
                     temperature_c=temp_raw * 0.5 + 25.0,
-                    seq=self._seq,
+                    seq=seq,
                     sensor_timestamp=sensor_ts,
                 )
             )
-            self._seq += 1
+            seq += 1
+        self._seq = seq
         return out
 
     def stop(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        self._started = False
         self.transport.close()

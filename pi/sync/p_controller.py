@@ -15,6 +15,7 @@
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Dict, List, Optional
 
@@ -40,18 +41,25 @@ class PhaseLockController:
         max_step_us: int = 300,
         base_period_us: Optional[float] = None,
     ) -> None:
-        if not (0.0 < kp < 1.0):
+        if not math.isfinite(float(kp)) or not (0.0 < float(kp) < 1.0):
             raise ValueError("kp 必须在 (0,1)，推荐从 0.05 起")
-        if min_frame_us >= max_frame_us:
+        if not math.isfinite(float(min_frame_us)) or int(min_frame_us) <= 0:
+            raise ValueError("min_frame_us 必须为正数")
+        if not math.isfinite(float(max_frame_us)) or int(max_frame_us) <= int(min_frame_us):
             raise ValueError("min_frame_us 必须小于 max_frame_us")
+        if not math.isfinite(float(max_step_us)) or int(max_step_us) <= 0:
+            raise ValueError("max_step_us 必须为正数")
+        base = float(
+            base_period_us if base_period_us is not None else (min_frame_us + max_frame_us) / 2
+        )
+        if not math.isfinite(base) or base <= 0:
+            raise ValueError("base_period_us 必须为正数")
         self.kp = float(kp)
         self.target_offset_ns = int(target_offset_ns)
         self.min_frame_us = int(min_frame_us)
         self.max_frame_us = int(max_frame_us)
         self.max_step_us = int(max_step_us)
-        self.base_period_us = float(
-            base_period_us if base_period_us is not None else (min_frame_us + max_frame_us) / 2
-        )
+        self.base_period_us = base
         self.state = PhaseLockState(period_us=self.base_period_us)
 
     def update(self, ts_master_ns: int, ts_slave_ns: int) -> int:
@@ -98,6 +106,23 @@ def simulate_sync(
     control_from 之前不加控制（复现"出厂读数"）；之后启用 P 环。
     after 只取最后 settle_frac 的稳态窗口，避免把收敛瞬态当成控制效果。
     """
+    if int(n_frames) < 1:
+        raise ValueError("n_frames 必须 >= 1")
+    for name, value in (("master_period_us", master_period_us),
+                        ("slave_period_us", slave_period_us),
+                        ("jitter_us", jitter_us)):
+        if not math.isfinite(float(value)):
+            raise ValueError(f"{name} 必须为有限数")
+    if master_period_us <= 0 or slave_period_us <= 0:
+        raise ValueError("master/slave period_us 必须为正数")
+    if jitter_us < 0:
+        raise ValueError("jitter_us 不能为负")
+    if not (0.0 < float(settle_frac) <= 1.0):
+        raise ValueError("settle_frac 必须在 (0, 1] 内")
+    if int(control_from) < 0:
+        raise ValueError("control_from 不能为负")
+    if not math.isfinite(float(initial_offset_ms)):
+        raise ValueError("initial_offset_ms 必须为有限数")
     rng = np.random.default_rng(seed)
     ctl = PhaseLockController(
         kp=kp,

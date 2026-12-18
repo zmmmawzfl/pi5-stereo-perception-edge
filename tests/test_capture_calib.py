@@ -159,15 +159,20 @@ class TestResume(unittest.TestCase):
         self.assertEqual(len(quads), 1)
         self.assertTrue(any("含全部角点" in n for n in notes))
 
-    def test_cached_quads_only_is_graceful(self):
+    def test_cached_quads_only_redetects_left_image(self):
+        # 旧版只有四角：逐张重检左图恢复完整角点（不再返回空 corners）。
         self._write_frame(draw_board())
         cached = quad().reshape(1, 4, 2).tolist()
         (self.root / "capture.json").write_text(
             json.dumps({"quads": cached}), encoding="utf-8")
         corners, quads, notes = load_recorded(str(self.root), (9, 6), 0.5)
-        self.assertEqual(corners, [])
+        self.assertEqual(len(corners), 1)
+        self.assertIsNotNone(corners[0])
+        self.assertEqual(corners[0].shape, (54, 2))
         self.assertEqual(len(quads), 1)
-        self.assertTrue(any("只有四角" in n for n in notes))
+        self.assertIsNotNone(quads[0])
+        self.assertEqual(quads[0].shape, (4, 2))
+        self.assertTrue(any("重检" in n and "恢复 1" in n for n in notes))
 
     def test_empty_dir_is_not_an_error(self):
         corners, quads, notes = load_recorded(str(self.root), (9, 6), 0.5)

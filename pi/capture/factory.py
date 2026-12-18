@@ -49,11 +49,21 @@ def build_backend(cfg: AppConfig, replay_root: Optional[str] = None) -> CameraBa
 
     if backend == "synthetic":
         scene_kwargs = dict(cfg.scene or {})
+        allowed = {"master_period_us", "slave_period_us", "jitter_us", "initial_offset_ms", "seed"}
+        unknown = sorted(set(scene_kwargs) - allowed)
+        if unknown:
+            raise ValueError(
+                f"scene 配置含不支持的键 {unknown}；synthetic 后端支持: {sorted(allowed)}"
+            )
+        max_skew = cfg.camera.max_skew_ms
+        if max_skew is None:
+            max_skew = 0.75 * 1000.0 / float(cfg.camera.fps)
         return SyntheticBackend(
             width=cfg.camera.width,
             height=cfg.camera.height,
             fps=cfg.camera.fps,
             realtime=True,  # 服务模式下按真实帧率出帧，skew/丢帧统计才有意义
+            max_skew_ms=max_skew,
             **scene_kwargs,
         )
 

@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import argparse
+import math
 import signal
 import sys
+import threading
 import time
 from collections import deque
 from pathlib import Path
@@ -50,6 +52,15 @@ class PiService:
         self.power = {"throttled": None, "labels": []}
         self._stop = False
 
+    def _on_signal(self, signum, _frame) -> None:
+        """SIGTERM/SIGINT：置停止标志，让 run() 正常退出并走 finally 收尾/写报告。"""
+        self._stop = True
+        try:
+            name = signal.Signals(signum).name
+        except ValueError:
+            name = str(signum)
+        print(f"\n[pi] 收到 {name}，正在收尾", flush=True)
+
     # ------------------------------------------------------------------ #
     def check_power(self) -> None:
         """采样 vcgencmd get_throttled；新出现的告警位打印一次。"""
@@ -67,21 +78,65 @@ class PiService:
             )
 
     def run(self, max_frames: Optional[int] = None, duration_s: Optional[float] = None) -> dict:
-        self.backend.start()
-        self.check_power()
-        t_start = time.time()
-        last_report = t_start
+        self._stop = False
+        prev_handlers = {}
+        if threading.current_thread() is threading.main_thread():
+            for sig in (signal.SIGTERM, signal.SIGINT):
+                try:
+                    prev_handlers[sig] = signal.getsignal(sig)
+                    signal.signal(sig, self._on_signal)
+                except (ValueError, OSError):
+                    pass
+        error_streak = 0
+        error_since: Optional[float] = None
         try:
+            self.backend.start()
+            self.check_power()
+            t_start = time.time()
+            last_report = t_start
             while not self._stop:
+                if max_frames is not None and self.stats["pairs"] >= max_frames:
+                    break
+                if duration_s is not None and time.time() - t_start >= duration_s:
+                    break
                 try:
                     pair = self.backend.read(strict=False)
+                except StopIteration:
+                    print("[pi] 回放数据已耗尽，正常结束", flush=True)
+                    break
                 except FrameSkewError as exc:
-                    # 采集线程短暂超时/异常不能让整个服务退出；保留日志并重试。
-                    print(f"[pi] 采集暂不可用: {exc}", flush=True)
+                    # 采集线程短暂超时/异常不能让整个服务退出；但必须仍然尊重
+                    # _stop / duration / max_frames，并在持续失败时有限退出。
+                    now = time.time()
+                    error_streak += 1
+                    if error_since is None:
+                        error_since = now
+                    print(f"[pi] 采集暂不可用（连续 {error_streak} 次）: {exc}", flush=True)
+                    if self._stop:
+                        break
+                    if duration_s is not None and now - t_start >= duration_s:
+                        break
+                    # 允许少量瞬时错误重试（即使 --frames 很小）；持续失败时按
+                    # max_frames 或固定预算有限退出，避免服务卡死。
+                    error_budget = 100 if max_frames is None else max(3, int(max_frames))
+                    if error_streak >= error_budget:
+                        print(
+                            f"[pi] 连续 {error_streak} 次采集失败（预算 {error_budget}），结束",
+                            flush=True,
+                        )
+                        break
+                    if now - error_since >= 10.0:
+                        print(
+                            f"[pi] 采集持续失败 {error_streak} 次/{now - error_since:.1f}s，结束",
+                            flush=True,
+                        )
+                        break
                     time.sleep(0.05)
                     continue
                 if pair is None:
                     break
+                error_streak = 0
+                error_since = None
                 self.stats["skew_ms"].append(pair.ts_diff_ns / 1e6)
                 for key, value in pair.capture.items():
                     if key in ("enqueue_ns",) or not isinstance(value, (int, float)):
@@ -111,6 +166,8 @@ class PiService:
                 if not pair.skew_ok:
                     # 坏对不发布，但它的时间戳已经喂给同步环；等环收敛后再计数。
                     self.stats["dropped"] += 1
+                    if self._stop:
+                        break
                     if duration_s is not None and time.time() - t_start >= duration_s:
                         break
                     continue
@@ -139,6 +196,11 @@ class PiService:
         finally:
             self.backend.close()
             self.publisher.close()
+            for sig, handler in prev_handlers.items():
+                try:
+                    signal.signal(sig, handler)
+                except (ValueError, OSError):
+                    pass
 
         report = {
             "pairs": self.stats["pairs"],
@@ -199,11 +261,18 @@ def main(argv: Optional[list[str]] = None) -> int:
         if not 1 <= args.jpeg_quality <= 100:
             ap.error("--jpeg-quality 必须是 1..100 的整数")
         overrides["stream.jpeg_quality"] = args.jpeg_quality
+    if args.frames is not None and args.frames < 1:
+        ap.error("--frames 必须 >= 1")
+    if args.duration is not None and (not math.isfinite(args.duration) or args.duration <= 0):
+        ap.error("--duration 必须 > 0")
     if args.awb_gains:
         try:
-            overrides["camera.awb_gains"] = [float(v) for v in args.awb_gains.split(",")]
+            gains = [float(v) for v in args.awb_gains.split(",")]
         except ValueError:
             ap.error("--awb-gains 要写成 R,B，例如 1.19,2.08")
+        if len(gains) != 2 or any((not math.isfinite(v)) or v <= 0 for v in gains):
+            ap.error("--awb-gains 需要两个正数 R,B，例如 1.19,2.08")
+        overrides["camera.awb_gains"] = gains
     cfg = load_config(args.config, overrides)
     if args.jpeg_quality is not None and cfg.stream.encoding != "jpeg":
         ap.error("--jpeg-quality 仅适用于 stream.encoding=jpeg")

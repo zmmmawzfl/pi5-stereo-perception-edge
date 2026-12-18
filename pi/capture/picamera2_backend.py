@@ -79,26 +79,64 @@ class Picamera2Backend:
         isp_output: bool = False,
         output_size: Optional[Sequence[int]] = None,
     ) -> None:
-        self.width = width
-        self.height = height
+        try:
+            width_i, height_i = int(width), int(height)
+            fps_f = float(fps)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"width/height/fps 需为数值，当前 {width!r}/{height!r}/{fps!r}") from exc
+        if width_i <= 0 or height_i <= 0:
+            raise ValueError(f"width/height 必须为正整数，当前 {width!r}/{height!r}")
+        if not np.isfinite(fps_f) or fps_f <= 0:
+            raise ValueError(f"fps 必须为正有限值，当前 {fps!r}")
+        self.width = width_i
+        self.height = height_i
         self.isp_output = bool(isp_output)
         if output_size is None:
-            output_size = (width, height)
+            output_size = (width_i, height_i)
         if len(output_size) != 2 or min(int(v) for v in output_size) <= 0:
             raise ValueError(f"output_size 必须是两个正整数，当前 {output_size!r}")
         self.output_size = (int(output_size[0]), int(output_size[1]))
-        if self.isp_output and (self.output_size[0] > width or self.output_size[1] > height):
+        if self.isp_output and (self.output_size[0] > width_i or self.output_size[1] > height_i):
             raise ValueError(
-                f"ISP 输出 {self.output_size} 不能大于 sensor 采集 {width}x{height}"
+                f"ISP 输出 {self.output_size} 不能大于 sensor 采集 {width_i}x{height_i}"
             )
         self.fps = fps
         self.buffer_count = max(3, int(buffer_count))
-        self.left_index = left_index
-        self.right_index = right_index
-        self.max_skew_ms = max_skew_ms if max_skew_ms is not None else 0.75 * 1000.0 / fps
+        self.left_index = int(left_index)
+        self.right_index = int(right_index)
+        if self.left_index == self.right_index:
+            raise ValueError("left_index 与 right_index 不能相同")
+        if max_skew_ms is None:
+            self.max_skew_ms = 0.75 * 1000.0 / fps_f
+        else:
+            try:
+                skew_ms = float(max_skew_ms)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"max_skew_ms 必须为正有限值，当前 {max_skew_ms!r}") from exc
+            if not np.isfinite(skew_ms) or skew_ms <= 0:
+                raise ValueError(f"max_skew_ms 必须为正有限值，当前 {max_skew_ms!r}")
+            self.max_skew_ms = skew_ms
         # 两路给同一组 ColourGains：AWB 只跟自己画面的内容走，左右内容不同就会各调各的
-        self.awb_gains = tuple(float(v) for v in awb_gains) if awb_gains else None
-        self.scaler_crop = tuple(int(v) for v in scaler_crop) if scaler_crop else None
+        if awb_gains is not None:
+            gains = tuple(float(v) for v in awb_gains)
+            if len(gains) != 2 or any((not np.isfinite(v)) or v <= 0 for v in gains):
+                raise ValueError(f"awb_gains 需为两个正有限值 [红, 蓝]，当前 {awb_gains!r}")
+            self.awb_gains = gains
+        else:
+            self.awb_gains = None
+        if scaler_crop is not None:
+            crop = tuple(int(v) for v in scaler_crop)
+            if (
+                len(crop) != 4
+                or crop[0] < 0 or crop[1] < 0 or crop[2] <= 0 or crop[3] <= 0
+                or crop[0] + crop[2] > width_i or crop[1] + crop[3] > height_i
+            ):
+                raise ValueError(
+                    f"scaler_crop 需为 sensor 范围内的 [x>=0,y>=0,w>0,h>0]（{width_i}x{height_i}），当前 {scaler_crop!r}"
+                )
+            self.scaler_crop = crop
+        else:
+            self.scaler_crop = None
         self.exposure_time_us = None if exposure_time_us is None else int(exposure_time_us)
         self.analogue_gain = None if analogue_gain is None else float(analogue_gain)
         if (self.exposure_time_us is None) != (self.analogue_gain is None):
@@ -106,14 +144,19 @@ class Picamera2Backend:
         if self.exposure_time_us is not None:
             if self.exposure_time_us <= 0 or self.analogue_gain <= 0:
                 raise ValueError("exposure_time_us / analogue_gain 必须 >0")
-            if self.exposure_time_us > 1_000_000.0 / max(1, int(fps)):
+            if self.exposure_time_us > 1_000_000.0 / fps_f:
                 raise ValueError("exposure_time_us 超过当前 fps 的帧周期")
         self.retries = int(retries)
+        if self.retries < 1:
+            raise ValueError(f"retries 必须 >= 1，当前 {retries!r}")
         self.warmup_frames = int(warmup_frames)
+        if self.warmup_frames < 0:
+            raise ValueError(f"warmup_frames 不能为负，当前 {warmup_frames!r}")
         self._left: Any = None
         self._right: Any = None
         self._seq = 0
-        self._frame_us = int(round(1e6 / fps))
+        self._frame_us = max(1, int(round(1e6 / fps_f)))
+        self._started = False
 
         self._cond = threading.Condition()
         self._queues: Dict[str, Deque[_Frame]] = {"left": deque(), "right": deque()}
@@ -126,6 +169,10 @@ class Picamera2Backend:
 
     # ------------------------------------------------------------------ #
     def start(self) -> None:
+        if self._started and any(t.is_alive() for t in self._threads):
+            return  # 已启动：幂等，不重新 open 覆盖相机/泄漏线程
+        if self._started or self._threads or self._left is not None or self._right is not None:
+            self.close()
         try:
             from picamera2 import Picamera2
         except ImportError as exc:  # pragma: no cover - 仅实机
@@ -146,7 +193,9 @@ class Picamera2Backend:
             # 这段仍用串行直取，避免线程启动前队列里堆满启动瞬态。
             for _ in range(max(0, self.warmup_frames)):
                 self._grab_direct()
+            self._threads = [t for t in self._threads if t.is_alive()]
             self._start_threads()
+            self._started = True
         except BaseException:
             self.close()
             raise
@@ -203,6 +252,7 @@ class Picamera2Backend:
         }
 
     def _start_threads(self) -> None:
+        self._threads = [t for t in self._threads if t.is_alive()]
         if self._threads:
             return
         for side, cam in (("left", self._left), ("right", self._right)):
@@ -241,6 +291,7 @@ class Picamera2Backend:
         except BaseException as exc:  # pragma: no cover - 仅实机异常路径
             with self._cond:
                 self._capture_error = exc
+                self._stop.set()
                 self._cond.notify_all()
 
     # ------------------------------------------------------------------ #
@@ -250,9 +301,13 @@ class Picamera2Backend:
         last_pair: Optional[CapturedPair] = None
         attempts = max(1, self.retries) if strict else 1
         for _ in range(attempts):
+            if self._stop.is_set() and last_pair is None:
+                break
             select_start = _boot_ns()
             pair = self._next_pair()
             if pair is None:
+                if self._stop.is_set():
+                    break
                 continue
             pair.capture["select_ms"] = max(0.0, (_boot_ns() - select_start) / 1e6)
             last_pair = pair
@@ -261,13 +316,23 @@ class Picamera2Backend:
                 pair.seq = self._seq
                 self._seq += 1
                 return pair
-        if strict or last_pair is None:
-            last_skew = abs(last_pair.ts_diff_ns) / 1e6 if last_pair is not None else float("nan")
+            if self._stop.is_set():
+                break
+        if last_pair is None:
+            if self._stop.is_set():
+                raise FrameSkewError("采集已停止，未拿到完整帧对")
+            raise FrameSkewError(
+                f"在重试/超时上限内未拿到时间戳差 <= {self.max_skew_ms:.2f} ms 的完整帧对；"
+                "请检查相机是否出帧、同步环、USB/CSI 带宽与散热降频"
+            )
+        if strict:
+            last_skew = abs(last_pair.ts_diff_ns) / 1e6
             raise FrameSkewError(
                 f"左右帧时间戳差 {last_skew:.2f} ms 超过上限 {self.max_skew_ms:.2f} ms；"
                 "请检查同步环、USB/CSI 带宽与散热降频"
             )
-        # 非严格模式：坏对仍交给服务驱动同步环，但不发布/录制。
+        # 非严格模式（单次尝试）：有完整对就返回；坏对（skew_ok=False）交给服务驱动
+        # 同步环但不发布/录制。超时/无完整对仍抛 FrameSkewError，不返回 None。
         last_pair.seq = self._seq
         self._seq += 1
         return last_pair
@@ -281,6 +346,8 @@ class Picamera2Backend:
             while True:
                 if self._capture_error is not None:
                     raise FrameSkewError(f"采集线程异常: {self._capture_error}")
+                if self._stop.is_set():
+                    return None
                 ql, qr = self._queues["left"], self._queues["right"]
                 if ql and qr:
                     left, right = ql[0], qr[0]
@@ -376,9 +443,18 @@ class Picamera2Backend:
                     cam.stop()
                 except Exception:
                     pass
-        for t in self._threads:
-            t.join(timeout=2.0)
-        self._threads.clear()
+        threads = list(self._threads)
+        deadline = monotonic() + 2.0
+        for t in threads:
+            if t is threading.current_thread():
+                continue
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                break
+            t.join(timeout=remaining)
+        # 只回收已退出线程；仍存活的线程保留引用，避免 start()/close() 丢失后
+        # 继续访问已 close 的相机却无法感知。
+        self._threads = [t for t in threads if t.is_alive()]
         for cam in (self._left, self._right):
             if cam is not None:
                 try:
@@ -386,3 +462,4 @@ class Picamera2Backend:
                 except Exception:
                     pass
         self._left = self._right = None
+        self._started = False

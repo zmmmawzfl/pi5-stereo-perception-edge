@@ -8,10 +8,16 @@ PCB 1.0~2.5、螺钉头 2.5~4.0（Ø3.8）、杆 Ø2.0 到 -5.5。改设计时�
 """
 
 import math
+import os
 from PIL import Image, ImageDraw, ImageFont
 SS=2; W,H=1600,1080
 FONT="/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"
-def f(sz): return ImageFont.truetype(FONT,int(sz*SS))
+def f(sz):
+    for path in (FONT, "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"):
+        if os.path.exists(path):
+            try: return ImageFont.truetype(path,int(sz*SS))
+            except Exception: pass
+    return ImageFont.load_default()
 img=Image.new("RGB",(W*SS,H*SS),(250,248,240)); d=ImageDraw.Draw(img)
 PLASTIC=(208,168,52); PLASTIC_H=(170,134,36); PCB=(46,125,50); PCB_H=(26,90,30)
 STEEL=(154,163,173); STEEL_H=(112,122,134); AIR=(250,248,240); NUT=(168,116,62)
@@ -73,7 +79,7 @@ leg=[("1","M2 螺钉头 Ø3.8：压在 PCB 正面。整条链里没有任何塑�
      ("2","PCB 1.5（实测 1.45–1.55）：螺丝从板上 Ø2.3 的孔穿过，头和板之间不垫东西。"),
      ("3","立柱环 Ø6.5、内孔 Ø2.8：PCB 背面只压在这圈 1.75 mm 宽的实心环上；中间 1.0 mm 是空的，只走螺丝。"),
      ("4","立板 6.0：中间的 Ø2.4 是 X 向长圆孔（±0.6），用来吃 13.0–13.6 的孔距公差，不是螺纹。"),
-     ("5","M2 六角螺母：塞在背面「对边 4.3、深 1.9」的六角槽里；槽是通的，换螺丝不用拆支架。")]
+     ("5","M2 六角螺母：塞在背面「对边 4.3、深 1.95（含 0.05 间隙；SCAD nut_h=1.9）」的六角槽里；槽是通的，换螺丝不用拆支架。")]
 ly=Y(ZB)+100*SS
 for n,t in leg:
     d.ellipse([X0*SS,ly,(X0+21)*SS,ly+21*SS],fill=(252,252,252),outline=(40,40,40),width=int(1.3*SS))
