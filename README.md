@@ -90,6 +90,20 @@ python -m pi.service --config configs/pi_stream640_live40.yaml
 
 Host 先起订阅端，再起 Edge；PUB/SUB 不保留历史。默认帧端口 5555，时间戳旁路 5556。
 
+### 后台启动与停止
+
+```bash
+# 启动（默认 configs/pi_stream640_live.yaml，nice -n -10）
+./scripts/start_service.sh
+
+# 停止
+./scripts/stop_service.sh
+```
+
+日志默认 `/tmp/pi_service.log`，PID 文件在 `/tmp/pi_service/pi_service.pid`；可用
+`CONFIG`、`PY`、`LOG`、`RUN_DIR`、`NICE_LEVEL` 覆盖。Mac 侧一键启动 Nav2 演示见 Host 仓库的
+[启动/停止脚本](https://github.com/zmmmawzfl/pi5-stereo-perception-host/blob/main/tools/start_nav2_demo.sh)。
+
 常用配置：
 
 | 配置 | 用途 |
