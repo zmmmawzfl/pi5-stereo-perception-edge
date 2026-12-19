@@ -104,6 +104,19 @@ class TimestampBaselineTest(unittest.TestCase):
         self.assertEqual(len(backend.periods), 8)
         self.assertIn("控制稳态", out)
 
+    def test_control_bounds_follow_fps(self):
+        backend = SyntheticBackend([_pair(0.0, 0), _pair(0.0, 1), _pair(0.0, 2)])
+        rc, out, err, _ = self._run(
+            backend, ["--frames", "3", "--fps", "15", "--with-control"])
+        self.assertEqual(rc, 0, out + err)
+        self.assertEqual(backend.periods, [66667, 66667, 66667])
+        # 误差很大时也只应钳到围绕标称周期的合理上下限，而不是默认的 40ms。
+        backend2 = SyntheticBackend([_pair(100.0, 0)])
+        rc2, out2, err2, _ = self._run(
+            backend2, ["--frames", "1", "--fps", "15", "--with-control"])
+        self.assertEqual(rc2, 0, out2 + err2)
+        self.assertTrue(60000 <= backend2.periods[0] <= 80000)
+
     def test_bad_skew_pairs_counted_and_read_errors_skipped(self):
         from pi.capture.picamera2_backend import FrameSkewError
         backend = SyntheticBackend([
@@ -190,6 +203,13 @@ class ImuProbeFixTest(unittest.TestCase):
         self.assertEqual(rc, 2)
         self.assertIn("boom", err)
         self.assertTrue(fake.stopped)
+
+    def test_build_runtime_error_reported_without_traceback(self):
+        with patch.object(imu_probe, "_build", side_effect=RuntimeError("spidev open failed")):
+            rc, out, err = self._run(["--seconds", "0.05"])
+        self.assertEqual(rc, 2)
+        self.assertIn("spidev open failed", err)
+        self.assertNotIn("Traceback", err)
 
     def test_fifo_stats_reported_on_success(self):
         fake = FakeImu()

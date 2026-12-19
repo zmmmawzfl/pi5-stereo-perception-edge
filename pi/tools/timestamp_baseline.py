@@ -76,7 +76,15 @@ def main(argv: Optional[list[str]] = None) -> int:
             elif "picamera2" in name:
                 actual_backend = "picamera2"
         if args.with_control:
-            ctl = PhaseLockController(kp=args.kp, base_period_us=1e6 / args.fps)
+            # 周期限幅必须围绕当前 fps 的标称周期，否则默认的 30~40ms 会把
+            # 15fps（66.7ms）/60fps（16.7ms）等配置直接钳到错误周期。
+            nominal_us = 1e6 / args.fps
+            min_us = max(1000, int(round(nominal_us * 0.9)))
+            max_us = max(min_us + 1, int(round(nominal_us * 1.2)))
+            ctl = PhaseLockController(
+                kp=args.kp, base_period_us=nominal_us,
+                min_frame_us=min_us, max_frame_us=max_us,
+            )
         backend.start()
         for i in range(args.frames):
             # 第一天基线要看到“未同步”的真实分布，不能因为超过门限就中断。

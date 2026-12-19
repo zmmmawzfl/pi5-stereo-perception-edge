@@ -105,7 +105,7 @@ def main(argv=None) -> int:
                 break
             if not batch:
                 time.sleep(0.001)
-    except (OSError, ValueError, ImuError) as exc:
+    except (OSError, ValueError, RuntimeError, ImuError) as exc:
         error = exc
         print(f"[imu_probe] 失败：{exc}", file=sys.stderr)
     finally:

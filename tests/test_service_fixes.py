@@ -30,9 +30,10 @@ def make_pair(seq=0, skew_ok=True):
 class ScriptBackend:
     width, height, fps = 640, 480, 30
 
-    def __init__(self, script=(), repeat_error=False):
+    def __init__(self, script=(), repeat_error=False, repeat_bad=False):
         self.script = list(script)
         self.repeat_error = repeat_error
+        self.repeat_bad = repeat_bad
         self.calls = 0
         self.closed = False
         self.started = False
@@ -45,6 +46,8 @@ class ScriptBackend:
         self.calls += 1
         if self.repeat_error:
             raise FrameSkewError("camera broken")
+        if self.repeat_bad:
+            return make_pair(self.calls - 1, skew_ok=False)
         if not self.script:
             return None
         item = self.script.pop(0)
@@ -141,6 +144,58 @@ class ServiceFixTest(unittest.TestCase):
         self.assertEqual(report["dropped"], 1)
         self.assertEqual(report["pairs"], 0)
         self.assertEqual(pub.n, 0)
+
+    def test_persistent_bad_pairs_respects_max_frames(self):
+        backend = ScriptBackend(repeat_bad=True)
+        svc, pub = self._service(backend)
+        t0 = time.monotonic()
+        with redirect_stdout(io.StringIO()) as out:
+            report = svc.run(max_frames=2)
+        self.assertLess(time.monotonic() - t0, 2.0)
+        self.assertEqual(backend.calls, 3)
+        self.assertEqual(report["pairs"], 0)
+        self.assertEqual(report["dropped"], 3)
+        self.assertEqual(pub.n, 0)
+        self.assertTrue(backend.closed)
+        self.assertTrue(pub.closed)
+        self.assertIn("坏对", out.getvalue())
+
+    def test_persistent_bad_pairs_with_sync_budget_is_larger(self):
+        backend = ScriptBackend(repeat_bad=True)
+        svc, pub = self._service(backend, sync=True)
+        t0 = time.monotonic()
+        with redirect_stdout(io.StringIO()) as out:
+            report = svc.run(max_frames=2)
+        self.assertLess(time.monotonic() - t0, 2.0)
+        self.assertEqual(backend.calls, 100)
+        self.assertEqual(report["pairs"], 0)
+        self.assertEqual(report["dropped"], 100)
+        self.assertEqual(pub.n, 0)
+        self.assertTrue(backend.closed)
+        self.assertIn("坏对", out.getvalue())
+
+    def test_persistent_bad_pairs_respects_duration(self):
+        backend = ScriptBackend(repeat_bad=True)
+        svc, pub = self._service(backend)
+        t0 = time.monotonic()
+        with redirect_stdout(io.StringIO()):
+            report = svc.run(duration_s=0.15)
+        elapsed = time.monotonic() - t0
+        self.assertGreaterEqual(elapsed, 0.14)
+        self.assertLess(elapsed, 1.5)
+        self.assertGreaterEqual(report["dropped"], 1)
+        self.assertEqual(report["pairs"], 0)
+        self.assertTrue(backend.closed)
+
+    def test_bad_pair_streak_resets_after_good_pair(self):
+        script = [make_pair(i, skew_ok=False) for i in range(40)] + [make_pair(40)]
+        backend = ScriptBackend(script)
+        svc, pub = self._service(backend, sync=True)
+        with redirect_stdout(io.StringIO()):
+            report = svc.run(max_frames=1)
+        self.assertEqual(report["dropped"], 40)
+        self.assertEqual(report["pairs"], 1)
+        self.assertEqual(pub.n, 1)
 
     def test_sigterm_stops_and_finally_runs(self):
         if threading.current_thread() is not threading.main_thread():

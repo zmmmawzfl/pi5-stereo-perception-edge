@@ -191,6 +191,91 @@ class CaptureCalibFixTest(unittest.TestCase):
         self.assertEqual((self.root / "capture.json").read_text(encoding="utf-8"), before)
         self.assertEqual(len((self.root / "pairs.jsonl").read_text(encoding="utf-8").splitlines()), 1)
 
+    def test_resume_failure_before_new_frames_keeps_capture_json(self):
+        img0 = board_image()
+        self._old_recording([(0, 0, img0), (1, 1, img0)])
+        pts0 = corners_of(img0)
+        q0 = quad_of(pts0, (9, 6))
+        (self.root / "capture.json").write_text(
+            json.dumps({"marker": "keep", "corners": [pts0.tolist(), pts0.tolist()],
+                        "quads": [q0.tolist(), q0.tolist()]}),
+            encoding="utf-8")
+        before_cap = (self.root / "capture.json").read_text(encoding="utf-8")
+        before_index = (self.root / "pairs.jsonl").read_text(encoding="utf-8")
+        (self.root / "frames/000000_left.png").unlink()
+        backend = FakeBackend([board_image(square=34)])
+        rc, out, err = self._run(
+            ["--out", str(self.root), "--resume", "--backend", "synthetic",
+             "--target", "3", "--attempts", "1", "--interval", "0",
+             "--min-cells", "1", "--min-fill", "0", "--min-move", "0"],
+            backend,
+        )
+        self.assertEqual(rc, 2)
+        self.assertIn("失败", err)
+        self.assertNotIn("完成", out)
+        self.assertTrue(backend.closed)
+        self.assertEqual(backend.reads, 0)
+        self.assertEqual((self.root / "capture.json").read_text(encoding="utf-8"), before_cap)
+        self.assertEqual((self.root / "pairs.jsonl").read_text(encoding="utf-8"), before_index)
+
+    def test_load_recorded_ignores_cache_when_rotation_changed(self):
+        img0 = board_image()
+        self._old_recording([(0, 0, img0)])
+        rot90 = cv2.rotate(img0, cv2.ROTATE_90_CLOCKWISE)
+        pts90 = corners_of(rot90)
+        q90 = quad_of(pts90, (9, 6))
+        (self.root / "capture.json").write_text(
+            json.dumps({"rotation_deg": 90, "corners": [pts90.tolist()],
+                        "quads": [q90.tolist()]}),
+            encoding="utf-8")
+        # 同一旋转：直接信任缓存。
+        c90, q90_out, _ = load_recorded(str(self.root), (9, 6), 0.5, rotate=90)
+        np.testing.assert_allclose(c90[0], pts90, atol=0.1)
+        np.testing.assert_allclose(q90_out[0], q90, atol=0.1)
+        # 旋转变化：不能复用 90° 坐标，按 0° 从原始左图重检。
+        c0, q0_out, notes = load_recorded(str(self.root), (9, 6), 0.5, rotate=0)
+        expect = corners_of(img0)
+        self.assertIsNotNone(c0[0])
+        np.testing.assert_allclose(c0[0], expect, atol=2.0)
+        np.testing.assert_allclose(q0_out[0], quad_of(expect, (9, 6)), atol=2.0)
+        self.assertTrue(any("旋转" in n and "重检" in n for n in notes))
+
+    def test_load_recorded_rotation_change_drops_stale_legacy_quad(self):
+        blank = np.full((360, 480, 3), 255, np.uint8)
+        self._old_recording([(0, 0, blank)])
+        q_old = np.array([[100.0, 80.0], [400.0, 80.0], [400.0, 300.0], [100.0, 300.0]], np.float32)
+        (self.root / "capture.json").write_text(
+            json.dumps({"rotation_deg": 90, "quads": [q_old.tolist()]}), encoding="utf-8")
+        corners, quads, notes = load_recorded(str(self.root), (9, 6), 0.5, rotate=0)
+        self.assertIsNone(corners[0])
+        self.assertIsNone(quads[0])
+        self.assertFalse(any("保留四角" in n for n in notes))
+
+    def test_resume_with_new_rotate_redetects_old_rows(self):
+        img0 = board_image()
+        self._old_recording([(0, 0, img0)])
+        rot90 = cv2.rotate(img0, cv2.ROTATE_90_CLOCKWISE)
+        pts90 = corners_of(rot90)
+        (self.root / "capture.json").write_text(
+            json.dumps({"rotation_deg": 90, "corners": [pts90.tolist()],
+                        "quads": [quad_of(pts90, (9, 6)).tolist()]}),
+            encoding="utf-8")
+        backend = FakeBackend([board_image(square=34)])
+        rc, out, err = self._run(
+            ["--out", str(self.root), "--resume", "--rotate", "0",
+             "--backend", "synthetic", "--target", "2", "--attempts", "1",
+             "--interval", "0", "--min-cells", "1", "--min-fill", "0",
+             "--min-move", "0"],
+            backend,
+        )
+        self.assertEqual(rc, 0, msg=out + err)
+        cap = json.loads((self.root / "capture.json").read_text(encoding="utf-8"))
+        self.assertEqual(cap["rotation_deg"], 0)
+        self.assertEqual(cap["accepted"], 2)
+        self.assertEqual(cap["resumed_rows"], 1)
+        np.testing.assert_allclose(cap["corners"][0], corners_of(img0).tolist(), atol=2.0)
+        self.assertIsNotNone(cap["corners"][1])
+
     def test_non_resume_refuses_existing_dir_without_overwrite(self):
         img0 = board_image()
         self._old_recording([(0, 0, img0)])

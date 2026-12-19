@@ -287,6 +287,18 @@ def load_recorded(root: str, pattern: tuple[int, int], scale: float, rotate: int
     if not isinstance(cached_quads, list):
         cached_quads = None
 
+    # 缓存角点/四角是相对旋转后画面的坐标；如果本次 --rotate 与录制时不一致，
+    # 旧几何坐标不能复用，必须按新方向从原始左图重检（旧四角也不能兜底）。
+    stored_rotation = _rotation_from_capture(root)
+    requested_rotation = int(rotate) % 360
+    if (cached_corners is not None or cached_quads is not None) and stored_rotation != requested_rotation:
+        notes.append(
+            f"capture.json 记录的旋转 {stored_rotation}° 与本次 --rotate {requested_rotation}° "
+            "不一致，忽略缓存并按新方向重检"
+        )
+        cached_corners = None
+        cached_quads = None
+
     def corner_array(raw: object) -> Optional[np.ndarray]:
         if raw is None:
             return None
@@ -649,7 +661,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 recorder.close()
             except Exception:
                 pass
-    if error is not None and accepted == 0:
+    # 续拍目录在真正写入任何新帧前就失败（例如旧帧缺失/损坏、PairRecorder 拒绝
+    # 复用）时，磁盘内容没有变化：保留原 capture.json，不要用本次摘要覆盖它。
+    if error is not None and accepted == resumed_rows:
+        if resumed_rows:
+            print("      未新增帧，保留原 capture.json 不变", file=sys.stderr)
         return 2
 
     print("")

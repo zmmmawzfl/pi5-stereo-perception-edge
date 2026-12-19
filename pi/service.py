@@ -89,6 +89,8 @@ class PiService:
                     pass
         error_streak = 0
         error_since: Optional[float] = None
+        bad_streak = 0
+        bad_since: Optional[float] = None
         try:
             self.backend.start()
             self.check_power()
@@ -166,15 +168,43 @@ class PiService:
                 if not pair.skew_ok:
                     # 坏对不发布，但它的时间戳已经喂给同步环；等环收敛后再计数。
                     self.stats["dropped"] += 1
+                    now = time.time()
+                    bad_streak += 1
+                    if bad_since is None:
+                        bad_since = now
                     if self._stop:
                         break
-                    if duration_s is not None and time.time() - t_start >= duration_s:
+                    if duration_s is not None and now - t_start >= duration_s:
+                        break
+                    # 同步环收敛期间会连续丢弃坏对（合成数据 ~36 帧）；但持续坏对
+                    # 说明同步或相机异常，必须有界退出，不能无限丢弃。开启同步时
+                    # 给足收敛预算；未开同步则沿用错误路径的小预算。指定 --duration
+                    # 时由时长本身兜底（再加下方 10s 上限），避免快速回放/合成源
+                    # 瞬间耗尽计数预算而提前结束。
+                    if duration_s is None:
+                        if self.ctl is not None:
+                            bad_budget = 100 if max_frames is None else max(100, int(max_frames))
+                        else:
+                            bad_budget = 100 if max_frames is None else max(3, int(max_frames))
+                        if bad_streak >= bad_budget:
+                            print(
+                                f"[pi] 连续 {bad_streak} 个坏对（预算 {bad_budget}），结束",
+                                flush=True,
+                            )
+                            break
+                    if now - bad_since >= 10.0:
+                        print(
+                            f"[pi] 持续坏对 {bad_streak} 个/{now - bad_since:.1f}s，结束",
+                            flush=True,
+                        )
                         break
                     continue
 
                 self.publisher.publish(pair)
                 self.stats["pairs"] += 1
                 self.stats["frames"] += 2
+                bad_streak = 0
+                bad_since = None
 
                 if max_frames is not None and self.stats["pairs"] >= max_frames:
                     break

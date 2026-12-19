@@ -145,6 +145,14 @@ class RigCheckFixTest(unittest.TestCase):
         self.assertTrue(info["ignore_skew"])
         self.assertEqual(backend.calls, 3)
 
+    def test_cv_error_reported_without_traceback(self):
+        backend = FakeBackend([cv2.error("decode boom")])
+        rc, out, err, _ = self._run(["--frames", "1"], backend)
+        self.assertEqual(rc, 2)
+        self.assertIn("采集失败", err)
+        self.assertNotIn("Traceback", err)
+        self.assertTrue(backend.closed)
+
     def test_replay_dir_is_passed_to_factory(self):
         backend = FakeBackend([pair_at(0.5, self.left, self.right, 0)])
         replay_dir = str(Path(self._tmp.name) / "rec")

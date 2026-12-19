@@ -8,9 +8,13 @@ from shared.config import (
     AppConfig,
     CalibConfig,
     CameraConfig,
+    MotionConfig,
+    ObjectConfig,
+    ProofConfig,
     SgbmConfig,
     StreamConfig,
     SyncConfig,
+    TemporalConfig,
     _construct,
     _deep_update,
     load_config,
@@ -155,6 +159,47 @@ class ConstructAndMergeFixTest(unittest.TestCase):
         _deep_update(target, ["camera", "fps"], 15)
         self.assertEqual(target, {"camera": {"fps": 15}})
 
+    def test_override_order_does_not_hide_scalar_conflict(self):
+        with self.assertRaises(ValueError) as cm:
+            load_config(None, {"camera.fps": 30, "camera": "oops"})
+        self.assertIn("camera", str(cm.exception))
+        with self.assertRaises(ValueError):
+            _deep_update({}, [], 1)
+
+    def test_explicit_yaml_null_is_rejected_but_empty_and_comments_keep_defaults(self):
+        def load_text(text):
+            import tempfile
+            with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as f:
+                f.write(text)
+                p = Path(f.name)
+            try:
+                return load_config(p)
+            finally:
+                p.unlink(missing_ok=True)
+
+        for text in ("objects: null\n", "objects: []\n", "objects: 5\n",
+                     "camera: 5\n", "[]\n", "null\n", "~\n", '"scalar"\n'):
+            with self.subTest(text=text):
+                with self.assertRaises(ValueError) as cm:
+                    load_text(text)
+                msg = str(cm.exception)
+                self.assertTrue("映射" in msg or "顶层" in msg, msg)
+        self.assertEqual(load_text("").camera.width, 640)
+        self.assertEqual(load_text("# only comment\n").camera.width, 640)
+
+    def test_malformed_yaml_and_json_raise_value_error(self):
+        import tempfile
+        for suffix, text in ((".yaml", "camera: [\n"), (".json", "{bad")):
+            with self.subTest(suffix=suffix):
+                with tempfile.NamedTemporaryFile("w", suffix=suffix, delete=False) as f:
+                    f.write(text)
+                    p = Path(f.name)
+                try:
+                    with self.assertRaises(ValueError):
+                        load_config(p)
+                finally:
+                    p.unlink(missing_ok=True)
+
     def test_all_shipped_configs_load(self):
         files = sorted((ROOT / "configs").glob("*.yaml"))
         self.assertTrue(files)
@@ -164,6 +209,38 @@ class ConstructAndMergeFixTest(unittest.TestCase):
                 self.assertIsInstance(cfg, AppConfig)
                 self.assertEqual(cfg.camera.backend,
                                  str(cfg.camera.backend).lower())
+
+
+class BoolParsingFixTest(unittest.TestCase):
+    def test_quoted_bool_strings_are_parsed_explicitly(self):
+        self.assertFalse(load_config(None, {"temporal.enabled": "false"}).temporal.enabled)
+        self.assertFalse(load_config(None, {"motion.enabled": "false"}).motion.enabled)
+        self.assertTrue(load_config(None, {"temporal.enabled": "true"}).temporal.enabled)
+        self.assertFalse(load_config(None, {"sgbm.subpixel": "0"}).sgbm.subpixel)
+        self.assertFalse(load_config(None, {"camera.isp_output": "off"}).camera.isp_output)
+        self.assertFalse(load_config(None, {"calib.clahe": "no"}).calib.clahe)
+        self.assertFalse(load_config(None, {"proof.enabled": "false"}).proof.enabled)
+        self.assertFalse(load_config(None, {"sync.enabled": "false"}).sync.enabled)
+        self.assertFalse(load_config(None, {"objects.drop_unreliable": "false"}).objects.drop_unreliable)
+
+    def test_direct_dataclass_bool_parsing(self):
+        self.assertFalse(TemporalConfig(enabled="false").enabled)
+        self.assertFalse(MotionConfig(enabled="off").enabled)
+        self.assertFalse(CameraConfig(isp_output="0").isp_output)
+        self.assertFalse(CalibConfig(clahe="no").clahe)
+        self.assertFalse(ProofConfig(enabled="false").enabled)
+        self.assertFalse(SyncConfig(enabled="false").enabled)
+        self.assertFalse(SgbmConfig(fuse_texture_gate="false").fuse_texture_gate)
+        self.assertFalse(SgbmConfig(subpixel="false").subpixel)
+        self.assertFalse(ObjectConfig(snap_bottom="false").snap_bottom)
+
+    def test_invalid_bool_string_rejected(self):
+        with self.assertRaises(ValueError):
+            load_config(None, {"temporal.enabled": "maybe"})
+        with self.assertRaises(ValueError):
+            TemporalConfig(enabled="maybe")
+        with self.assertRaises(ValueError):
+            ObjectConfig(drop_unreliable="maybe")
 
 
 if __name__ == "__main__":

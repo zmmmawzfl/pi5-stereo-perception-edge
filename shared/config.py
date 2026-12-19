@@ -13,6 +13,24 @@ from typing import Any, Dict, List, Mapping, Optional, Type, TypeVar, get_type_h
 
 T = TypeVar("T")
 
+_TRUE_STRINGS = frozenset({"true", "1", "yes", "on"})
+_FALSE_STRINGS = frozenset({"false", "0", "no", "off"})
+
+
+def _parse_bool(value: Any, name: str) -> bool:
+    """显式解析布尔配置，避免 ``bool("false") is True`` 这类隐式转换。"""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        token = value.strip().lower()
+        if token in _TRUE_STRINGS:
+            return True
+        if token in _FALSE_STRINGS:
+            return False
+    elif isinstance(value, int) and value in (0, 1):
+        return bool(value)
+    raise ValueError(f"{name} 必须是布尔值（true/false），当前 {value!r}")
+
 
 # --------------------------------------------------------------------------- #
 # 各子系统配置
@@ -45,6 +63,7 @@ class CameraConfig:
     right_index: int = 1
 
     def __post_init__(self) -> None:
+        self.isp_output = _parse_bool(self.isp_output, "camera.isp_output")
         self.width = int(self.width)
         self.height = int(self.height)
         self.fps = int(self.fps)
@@ -123,7 +142,7 @@ class SyncConfig:
     max_frame_us: int = 120_000
 
     def __post_init__(self) -> None:
-        self.enabled = bool(self.enabled)
+        self.enabled = _parse_bool(self.enabled, "sync.enabled")
         self.kp = float(self.kp)
         if not math.isfinite(self.kp) or not (0.0 < self.kp < 1.0):
             raise ValueError("sync.kp 必须在 (0, 1) 内")
@@ -159,6 +178,7 @@ class StreamConfig:
     publish_queue: int = 2
 
     def __post_init__(self) -> None:
+        self.publish_threaded = _parse_bool(self.publish_threaded, "stream.publish_threaded")
         self.transport = str(self.transport).lower()
         if self.transport not in ("zmq", "none", "file"):
             raise ValueError(
@@ -186,7 +206,6 @@ class StreamConfig:
             raise ValueError("stream.width / stream.height 要么都设，要么都为 0（原样推流）")
         if self.width < 0 or self.height < 0:
             raise ValueError("stream.width / stream.height 不能为负")
-        self.publish_threaded = bool(self.publish_threaded)
         self.publish_queue = max(1, int(self.publish_queue))
 
 
@@ -210,7 +229,7 @@ class CalibConfig:
         self.min_views = int(self.min_views)
         if self.min_views < 1:
             raise ValueError("calib.min_views 必须 >= 1")
-        self.clahe = bool(self.clahe)
+        self.clahe = _parse_bool(self.clahe, "calib.clahe")
         self.calib_path = str(self.calib_path or "").strip()
         if not self.calib_path:
             raise ValueError("calib.calib_path 不能为空")
@@ -259,7 +278,8 @@ class SgbmConfig:
     learned_input_size: str = ""       # 如 "640x480"；空 = 原图尺寸
 
     def __post_init__(self) -> None:
-        self.fuse_texture_gate = bool(self.fuse_texture_gate)
+        self.fuse_texture_gate = _parse_bool(self.fuse_texture_gate, "sgbm.fuse_texture_gate")
+        self.subpixel = _parse_bool(self.subpixel, "sgbm.subpixel")
         self.min_disparity = int(self.min_disparity)
         self.num_disparities = int(self.num_disparities)
         if self.min_disparity < 0:
@@ -359,6 +379,10 @@ class ObjectConfig:
     min_ground_points: int = 800
     snap_bottom: bool = True
 
+    def __post_init__(self) -> None:
+        self.drop_unreliable = _parse_bool(self.drop_unreliable, "objects.drop_unreliable")
+        self.snap_bottom = _parse_bool(self.snap_bottom, "objects.snap_bottom")
+
 
 @dataclass
 class TemporalConfig:
@@ -371,7 +395,7 @@ class TemporalConfig:
     hold_frames: int = 1        # 当前帧无效时沿用上一帧的帧数；0 表示不补洞
 
     def __post_init__(self) -> None:
-        self.enabled = bool(self.enabled)
+        self.enabled = _parse_bool(self.enabled, "temporal.enabled")
         self.alpha = float(self.alpha)
         self.warmup_frames = int(self.warmup_frames)
         self.max_gap = int(self.max_gap)
@@ -402,7 +426,7 @@ class MotionConfig:
     dilate_iterations: int = 1
 
     def __post_init__(self) -> None:
-        self.enabled = bool(self.enabled)
+        self.enabled = _parse_bool(self.enabled, "motion.enabled")
         self.diff_threshold = int(self.diff_threshold)
         self.blur_ksize = int(self.blur_ksize)
         self.min_area_px = int(self.min_area_px)
@@ -440,7 +464,7 @@ class ImuConfig:
     max_fifo_records: int = 64
 
     def __post_init__(self) -> None:
-        self.enabled = bool(self.enabled)
+        self.enabled = _parse_bool(self.enabled, "imu.enabled")
         self.backend = str(self.backend).lower()
         self.spi_bus = int(self.spi_bus)
         self.spi_cs = int(self.spi_cs)
@@ -476,6 +500,9 @@ class ProofConfig:
     """验证用真值（仅离线合成/已知距离场景有）。"""
     enabled: bool = False
     target_depths_m: str = "0.65,1.00,1.50"
+
+    def __post_init__(self) -> None:
+        self.enabled = _parse_bool(self.enabled, "proof.enabled")
 
 
 @dataclass
@@ -542,21 +569,38 @@ def load_config(path: Optional[str | Path] = None, overrides: Optional[Mapping[s
         if p.suffix.lower() in (".yaml", ".yml"):
             import yaml
 
-            data = yaml.safe_load(text) or {}
+            try:
+                loaded = yaml.safe_load(text)
+            except yaml.YAMLError as exc:
+                raise ValueError(f"配置文件不是合法 YAML: {p}: {exc}") from exc
+            # 只有空文件/纯注释才视为空配置；显式 YAML null/[] 必须按顶层映射错误处理。
+            if loaded is None:
+                has_content = any(
+                    line.split("#", 1)[0].strip() for line in text.splitlines()
+                )
+                data = {} if not has_content else loaded
+            else:
+                data = loaded
         else:
-            data = json.loads(text)
+            try:
+                data = json.loads(text)
+            except json.JSONDecodeError as exc:
+                raise ValueError(f"配置文件不是合法 JSON: {p}: {exc}") from exc
         if not isinstance(data, dict):
             raise ValueError(f"配置文件顶层必须是映射: {p}")
     if overrides:
-        for key, value in overrides.items():
-            _deep_update(data, key.split("."), value)
+        # 父路径先于子路径应用：若同时给出父级标量与子级路径，必定触发清晰冲突错误。
+        for key in sorted(overrides, key=lambda k: (str(k).count("."), str(k))):
+            if not isinstance(key, str):
+                raise ValueError(f"配置覆盖键必须是字符串: {key!r}")
+            _deep_update(data, key.split("."), overrides[key])
     merged = _with_defaults(AppConfig, data)
     return _construct(AppConfig, merged)
 
 
 def _deep_update(target: Dict[str, Any], path: list[str], value: Any) -> None:
     if not path:
-        return
+        raise ValueError("配置覆盖路径不能为空")
     cur = target
     for key in path[:-1]:
         nxt = cur.get(key)

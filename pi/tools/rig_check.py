@@ -450,7 +450,7 @@ def main(argv: Optional[list] = None) -> int:
                 best, best_skew = pair, skew
             if (not args.ignore_skew) and best_skew <= args.max_skew_ms:
                 break
-    except (OSError, ValueError, RuntimeError) as exc:
+    except (OSError, ValueError, RuntimeError, cv2.error) as exc:
         print(f"[rig_check] 采集失败：{exc}", file=sys.stderr)
         return 2
     finally:
