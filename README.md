@@ -104,6 +104,14 @@ Host 先起订阅端，再起 Edge；PUB/SUB 不保留历史。默认帧端口 5
 `CONFIG`、`PY`、`LOG`、`RUN_DIR`、`NICE_LEVEL` 覆盖。Mac 侧一键启动 Nav2 演示见 Host 仓库的
 [启动/停止脚本](https://github.com/zmmmawzfl/pi5-stereo-perception-host/blob/main/tools/start_nav2_demo.sh)。
 
+也可以使用持续运行的交互式控制台：
+
+```bash
+./scripts/pi_service_menu.sh
+```
+
+菜单里可以选择启动/停止/重启 Pi 服务、查看状态和最近日志；按 `q` 退出菜单（后台服务保持运行）。
+
 常用配置：
 
 | 配置 | 用途 |
