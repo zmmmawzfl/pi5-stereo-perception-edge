@@ -8,6 +8,7 @@
   python3 render_stl.py out.png tray.stl:#c8a24a0 bar.stl:#c8a24a pi.stl:#2e7d32 \
       --yaw 35 --pitch 22 --size 1600x1100 --bg f7f5ef --title "..."
 """
+import os
 import sys
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont

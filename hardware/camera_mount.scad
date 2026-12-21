@@ -34,14 +34,36 @@ nut_bridge = 1;         // 1 = 通孔顶部加 45° 泪滴，防止水平孔顶�
 lens_dx = 0;            // 镜头中心相对板中心的 X 偏移
 lens_dz = 0;            // 镜头中心相对板中心的 Z 偏移
 
+/* [IMU：ICM-45686 模块（15.14 x 15.34 mm，无螺丝孔）] */
+imu_mount = 0;          // 1 = 新版本：中央后置免螺丝弹性卡夹 + 镜头/过线槽上移 imu_raise_z
+imu_raise_z = 4;        // imu_mount=1 时镜头中心、立板、排线槽整体上移量（mm）
+imu_w = 15.14;          // 模块 PCB 宽 X
+imu_h = 15.34;          // 模块 PCB 高 Z
+imu_t = 1.6;            // 模块 PCB 厚（卡尺实测；常见 1.6）
+imu_slot_gap = 0.15;    // 板背面与限位唇边的 Y 间隙
+imu_side_clear = 0.10;  // 侧壁与板边单边间隙（未计压紧筋）
+imu_grip = 0.25;        // 侧壁弹性压紧筋单边压入量；PETG 侧臂弹性夹住 PCB
+imu_lip = 1.1;          // 背面限位唇边压住板边的宽度
+imu_wall_t = 1.4;       // 侧壁厚（弹性臂厚度）
+imu_back_lip_t = 0.8;   // 背面唇边厚
+imu_wall_front_gap = 0.30; // 侧壁前缘离立柱背面间隙，让侧臂可弹性偏转
+imu_bottom_rail_h = 2.2;   // 底部托边高
+imu_top_margin = 1.5;      // 侧壁高出板顶
+imu_tower_w = 24.0;        // 中央 IMU 立柱宽 X
+imu_tower_t = 4.0;         // 立柱墙厚 Y
+imu_wall_back_y = -13.0;   // 立柱背面 Y（模块正面朝向这面）
+imu_window = 13.4;         // 立柱墙上元件/排针让位窗宽（高度覆盖整块板）
+imu_rib_depth = 8.0;       // 立柱背面两侧三角筋深度
+raise_z = (imu_mount == 1) ? imu_raise_z : 0;
+
 /* [Mount] */
 plate_w = 34;           // 立板宽
-plate_h = 38;           // 立板高
+plate_h = 38 + raise_z; // 立板高（imu_mount=1 时随镜头上移加高）
 plate_t = 6;            // 立板厚：M2x8 刚好穿完 PCB+立柱+螺母、尖端不出背面；螺母槽后墙 4.05
 base_t = 8;             // 底板厚（含 1/4-20 螺母槽）
 base_depth = 38;        // 底板深
 base_margin = 8;        // 底板两端余量
-lens_z = 26;            // 镜头中心离底面高度
+lens_z = 26 + raise_z;  // 镜头中心离底面高度（imu_mount=1 时上移）
 tripod_d = 6.4;         // 1/4-20 螺钉过孔
 tripod_trap_d = 13;     // 1/4-20 六角螺母对角间隙（按你的螺母实测）
 tripod_trap_h = 5.6;    // 螺母槽深；底板 8mm，留 2.4mm 顶
@@ -74,8 +96,8 @@ rib_d = 10;             // 留 1.25 间隙，螺钉头才有完整的承力环�
 fpc_down = 0;           // 1 = 板转 90°：21 孔距横放、排线座朝底板；立板下方开斜槽把排线引到背面
 rib_w = 16;             // 过线槽宽：实测排线 13 宽，16 两边各留 1.5。再宽会顶到两侧加强筋（筋内面 cx±9.5，上限约 19）；别低于 15
 rib_h = 3.5;            // 过线槽高（排线 0.3 厚，留足余量好穿）
-rib_zf = 10.5;          // 前口下沿：前口 10.5..14.0，正对板下沿（z=14）的排线座
-rib_zb = 8.0;           // 后口下沿：正好落在底板顶面 z=8，排线出来就贴着底板往后走
+rib_zf = 10.5 + raise_z; // 前口下沿：随镜头/PCB 上移；上沿仍对齐板下沿
+rib_zb = 8.0 + raise_z;  // 后口下沿：随镜头上移（整体抬高，不再贴着底板顶面）
 rib_y = 0.25;           // 槽口在前后端面外各多切 0.25，保证切穿（不留薄膜）
 lip_r = 1.4;            // 前口上下沿、后口上沿各倒 R1.4 圆角（防刮排线）
 
@@ -92,7 +114,7 @@ slot_ax = (fpc_down == 1) ? 0 : 1;   // 长圆孔的方向：默认沿 X，转�
 slot_az = 1 - slot_ax;
 // 转板后孔位横移到 cx±10.5，螺母槽（半径 2.485）会伸到 cx±13，正好顶到侧筋；
 // 所以把 fpc_down 的加强筋压低到 z<=15，让开两个螺母槽（最低的槽下沿在 16.89）也避开过线槽。
-gusset_top = (fpc_down == 1) ? 15 : lens_z;
+gusset_top = (fpc_down == 1) ? 15 + raise_z : lens_z;
 
 // 立板中心 = PCB 中心；镜头中心相对 PCB 中心偏移 lens_dx/lens_dz。
 plate_spacing = baseline - 2 * lens_dx;
@@ -105,6 +127,18 @@ nut_d = nut_af / cos(30);  // OpenSCAD 的 $fn=6 圆柱直径是**对角**，所
 screw_clear_d = 2.4;    // M2 过孔（ISO 273 中等间隙），开在立板里
 boss_bore_d = 2.8;      // 立柱内的圆孔：比过孔大 0.4，让螺钉歪一点也穿得过；PCB 面仍是完整支撑环
 tee_apex = sqrt(2) * screw_clear_d / 2;  // 泪滴顶点离孔心高度：切线正好 45°
+
+// IMU 卡夹几何（仅 imu_mount=1 时使用）
+imu_board_z0 = lens_z - imu_h / 2;
+imu_board_z1 = lens_z + imu_h / 2;
+imu_frame_z0 = imu_board_z0 - imu_bottom_rail_h;
+imu_frame_z1 = imu_board_z1 + imu_top_margin;
+imu_tower_top = imu_frame_z1 + 2.8;
+imu_frame_x_in = imu_w / 2 + imu_side_clear;
+imu_frame_x_out = imu_frame_x_in + imu_wall_t;
+imu_slot_y1 = imu_wall_back_y - imu_t - imu_slot_gap;
+imu_lip_y1 = imu_slot_y1 - imu_back_lip_t;
+imu_wall_y0 = imu_wall_back_y - imu_wall_front_gap;
 
 // 一颗螺丝的孔：默认机牙通孔 + 背面六角螺母槽（沿 X 做成 1.6mm 长圆孔，容忍 13.0–13.6 孔距）
 module screw_hole(x, z) {
@@ -168,6 +202,53 @@ module gusset(cx, side) {
     }
 }
 
+module imu_tower() {
+    difference() {
+        union() {
+            // 中央立柱墙：底部与底板重叠 2mm
+            translate([-imu_tower_w / 2, imu_wall_back_y, plate_z0])
+                cube([imu_tower_w, imu_tower_t, imu_tower_top - plate_z0]);
+
+            // 背面两侧三角加强筋（位于卡夹外侧，不碰弹性侧壁）
+            for (sx = [-1, 1]) {
+                gx = sx * (imu_tower_w / 2 - 1.2);
+                hull() {
+                    translate([gx - 1.2, imu_wall_back_y - imu_rib_depth, base_t])
+                        cube([2.4, imu_rib_depth + 0.2, 0.6]);
+                    translate([gx - 1.2, imu_wall_back_y - 0.8, base_t])
+                        cube([2.4, 1.0, imu_frame_z0 - base_t]);
+                }
+            }
+
+            // 底部托边：支撑模块下沿，并连接两条侧壁与立柱
+            translate([-imu_frame_x_out, imu_lip_y1, imu_frame_z0])
+                cube([2 * imu_frame_x_out, imu_wall_back_y + 0.2 - imu_lip_y1, imu_bottom_rail_h]);
+
+            // 左右弹性侧壁 + 背面限位唇边 + 压紧筋
+            // 侧壁从底部托边向上悬臂，插入模块时向外弹性让位；没有螺丝/螺母
+            for (sx = [-1, 1]) {
+                translate([sx == 1 ? imu_frame_x_in : -imu_frame_x_out,
+                           imu_wall_y0, imu_frame_z0])
+                    cube([imu_wall_t, imu_wall_y0 - imu_lip_y1, imu_frame_z1 - imu_frame_z0]);
+
+                lip_x0 = (sx == 1) ? (imu_w / 2 - imu_lip) : -imu_frame_x_out;
+                lip_x1 = (sx == 1) ? imu_frame_x_out : -(imu_w / 2 - imu_lip);
+                translate([lip_x0, imu_slot_y1, imu_frame_z0])
+                    cube([lip_x1 - lip_x0, imu_back_lip_t, imu_frame_z1 - imu_frame_z0]);
+
+                rib_x0 = (sx == 1) ? (imu_frame_x_in - imu_grip) : (-imu_frame_x_in - 0.2);
+                translate([rib_x0, imu_wall_y0 - 1.2, imu_board_z0 + 0.8])
+                    cube([imu_grip + 0.2, 1.4, imu_h - 1.3]);
+            }
+        }
+
+        // 元件/排针让位窗：只切立柱墙，不切底部托边/背面唇边；
+        // 宽度留左右各约 0.87mm 墙面给 PCB 正面限位，高度覆盖整块板以避开两侧排针。
+        translate([-imu_window / 2, imu_wall_back_y - 0.1, imu_board_z0 + 0.05])
+            cube([imu_window, imu_tower_t + 0.2, imu_h + 0.05]);
+    }
+}
+
 module body() {
     union() {
         // 底板：普通版 130x38；顶盖版放大到 132x70 圆角板，四角与盒子同半径
@@ -189,6 +270,9 @@ module body() {
             gusset(-plate_spacing / 2, sx);
             gusset( plate_spacing / 2, sx);
         }
+
+        // 中央 IMU 卡夹（imu_mount=1）
+        if (imu_mount == 1) imu_tower();
 
         // 叠装/顶盖版：底面往下伸 4 根风扇立柱，给 40x40x20 风扇留进风缝
         if (stack_eff == 1)
@@ -287,6 +371,12 @@ if (fpc_down == 1)
     echo(str("排线朝下版：板转 90°，孔距 ", hd_x, " x ", hd_z, "（横 x 竖），过线斜槽 ",
              rib_w, " x ", rib_h, "，前口 ", rib_zf, "..", rib_zf + rib_h, "，后口 ", rib_zb, "..", rib_zb + rib_h,
              "，口沿 R", lip_r));
+if (imu_mount == 1)
+    echo(str("IMU 卡夹版：模块 ", imu_w, "x", imu_h, "x", imu_t, "，镜头中心 z=", lens_z,
+             "（上移 ", raise_z, "），排线斜槽前口 ", rib_zf, "..", rib_zf + rib_h,
+             "，后口 ", rib_zb, "..", rib_zb + rib_h, "，元件让位窗宽 ", imu_window, "（高覆盖整块板）"));
+if (imu_mount == 1 && fpc_down == 0)
+    echo("提示：imu_mount=1 配合 fpc_down=1 才是完整新版本（抬高镜头+排线槽+IMU 卡夹）");
 echo(str("PCB 架空 ", standoff_h, " mm，M2 ", screw_mode == 0 ? "自攻×8" : str("机牙×8 + 六角螺母×8（对边 ", nut_af, "，深 ", nut_h, "）"), "，孔距 ", hole_dx, "x", hole_dy));
 // 打印方向：底板贴床，立板朝上；螺母槽开口朝后（-Y），不需要在腔里塞支撑。
 // 支撑只加在两处：8 个立柱的圆柱下表面、底板中间 1/4-20 螺母槽的顶（≥5mm 跨度）。
