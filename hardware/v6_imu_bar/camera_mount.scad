@@ -56,7 +56,7 @@ imu_nut_af = 3.7;       // M2 六角螺母槽对边（按用户实测：对角�
 imu_nut_depth = 2.0;    // 螺母槽深（从压板顶面往下；用户实测螺母厚 1.5~1.75，留余量）
 imu_screw_d = 2.2;      // M2 螺杆过孔（压板/底板/凸台）
 imu_head_d = 4.0;       // 底板底部螺钉头沉孔直径（M2 盘头 Ø≈3.8）
-imu_head_cb = 3.5;      // 底部沉孔深度（z=0..3.5；M2x12 螺杆从 z=3.5 穿到 z=15.5，满牙咬合 1.5~1.75 螺母）
+imu_head_cb = 5.2;      // 底部沉孔深度（z=0..5.2；M2x10 螺杆从 z=5.2 穿到 z=15.2，咬合 1.5~1.6 螺母；底板剩 2.8mm）
 imu_lug_w = 5.0;        // 底板前后螺钉凸台宽 X
 imu_lug_y_out = 10.95;  // 前后凸台外缘距托盘中心 Y（内缘在 y=7.77，避让板边）
 raise_z = (imu_mount == 1) ? imu_raise_z : 0;
@@ -395,7 +395,7 @@ if (imu_mount == 1)
     echo(str("IMU 平放托盘版（元件朝下/排针朝上）：板 ", imu_w, "x", imu_h, "x", imu_t,
              "，中心 y=", imu_flat_cy, "，板底 z=", imu_flat_z0, "，板顶 z=", imu_flat_z1,
              "，小压板 ", imu_bar_w, "x", imu_bar_len, "x", imu_bar_t,
-             "，2×M2x12 底部装入+顶部螺母槽，螺钉中心 y=±", imu_bar_screw_y,
+             "，2×M2x10 底部装入+顶部螺母槽，螺钉中心 y=±", imu_bar_screw_y,
              "，镜头中心 z=", lens_z, "（上移 ", raise_z, "）"));
 if (imu_mount == 1 && fpc_down == 0)
     echo("提示：imu_mount=1 配合 fpc_down=1 才是完整新版本（抬高镜头+排线槽+IMU 卡夹）");
