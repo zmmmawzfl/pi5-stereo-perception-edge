@@ -34,26 +34,28 @@ nut_bridge = 1;         // 1 = 通孔顶部加 45° 泪滴，防止水平孔顶�
 lens_dx = 0;            // 镜头中心相对板中心的 X 偏移
 lens_dz = 0;            // 镜头中心相对板中心的 Z 偏移
 
-/* [IMU：ICM-45686 模块（15.14 x 15.34 mm，无螺丝孔）] */
-imu_mount = 0;          // 1 = 新版本：中央后置免螺丝弹性卡夹 + 镜头/过线槽上移 imu_raise_z
+/* [IMU：ICM-45686 模块（15.14 x 15.34 mm，平放，两侧长排针）] */
+imu_mount = 0;          // 1 = v6：平放 IMU 托盘+压板 + 镜头/过线槽上移 imu_raise_z
 imu_raise_z = 4;        // imu_mount=1 时镜头中心、立板、排线槽整体上移量（mm）
-imu_w = 15.14;          // 模块 PCB 宽 X
-imu_h = 15.34;          // 模块 PCB 高 Z
-imu_t = 1.6;            // 模块 PCB 厚（卡尺实测；常见 1.6）
-imu_slot_gap = 0.15;    // 板背面与限位唇边的 Y 间隙
-imu_side_clear = 0.10;  // 侧壁与板边单边间隙（未计压紧筋）
-imu_grip = 0.25;        // 侧壁弹性压紧筋单边压入量；PETG 侧臂弹性夹住 PCB
-imu_lip = 1.1;          // 背面限位唇边压住板边的宽度
-imu_wall_t = 1.4;       // 侧壁厚（弹性臂厚度）
-imu_back_lip_t = 0.8;   // 背面唇边厚
-imu_wall_front_gap = 0.30; // 侧壁前缘离立柱背面间隙，让侧臂可弹性偏转
-imu_bottom_rail_h = 2.2;   // 底部托边高
-imu_top_margin = 1.5;      // 侧壁高出板顶
-imu_tower_w = 24.0;        // 中央 IMU 立柱宽 X
-imu_tower_t = 4.0;         // 立柱墙厚 Y
-imu_wall_back_y = -13.0;   // 立柱背面 Y（模块正面朝向这面）
-imu_window = 13.4;         // 立柱墙上元件/排针让位窗宽（高度覆盖整块板）
-imu_rib_depth = 8.0;       // 立柱背面两侧三角筋深度
+imu_part = 0;           // 0=支架主体（含托盘/排针槽/螺柱）, 1=IMU 压板（单独打印）, 2=主体+压板并排预览
+imu_w = 15.14;          // 模块 PCB 宽 X（平放后 X 向）
+imu_h = 15.34;          // 模块 PCB 高 Y（平放后 Y 向）
+imu_t = 1.6;            // 模块 PCB 厚 Z（卡尺实测；常见 1.6）
+imu_side_clear = 0.10;  // 托盘侧壁与板边单边间隙
+imu_wall_t = 1.2;       // 托盘立壁厚
+imu_lip = 1.0;          // 底部支撑条 / 上压板压住板边的宽度
+imu_flat_rail_h = 3.0;  // 支撑条高出底板顶面高度（给板下排针塑胶留空）
+imu_flat_cy = -19.5;    // 平放托盘中心 Y（在两相机之后，避开三脚架螺母槽）
+imu_slot_w = 2.9;       // 底板排针过槽宽 X（每排一条，贯穿底板）
+imu_slot_len = 15.5;    // 排针过槽长 Y（覆盖 15.24 长排针塑胶，且不切前后立壁）
+imu_pin_row_x = 5.0;    // 排针两排中心距 10 mm → 板中心左右各 5 mm
+imu_clamp_t = 2.0;      // 上压板厚度
+imu_ear_w = 5.0;        // 压板两侧螺钉耳宽 X
+imu_ear_len = 5.4;      // 压板两侧螺钉耳长 Y
+imu_screw_d = 2.4;      // 压板螺钉过孔
+imu_pilot_d = 1.8;      // 底板螺柱自攻底孔（M2）
+imu_boss_d = 4.6;       // 底板螺柱外径
+imu_pilot_depth = 8.0;  // 底孔深度（从板顶面往下）
 raise_z = (imu_mount == 1) ? imu_raise_z : 0;
 
 /* [Mount] */
@@ -128,17 +130,15 @@ screw_clear_d = 2.4;    // M2 过孔（ISO 273 中等间隙），开在立板里
 boss_bore_d = 2.8;      // 立柱内的圆孔：比过孔大 0.4，让螺钉歪一点也穿得过；PCB 面仍是完整支撑环
 tee_apex = sqrt(2) * screw_clear_d / 2;  // 泪滴顶点离孔心高度：切线正好 45°
 
-// IMU 卡夹几何（仅 imu_mount=1 时使用）
-imu_board_z0 = lens_z - imu_h / 2;
-imu_board_z1 = lens_z + imu_h / 2;
-imu_frame_z0 = imu_board_z0 - imu_bottom_rail_h;
-imu_frame_z1 = imu_board_z1 + imu_top_margin;
-imu_tower_top = imu_frame_z1 + 2.8;
-imu_frame_x_in = imu_w / 2 + imu_side_clear;
-imu_frame_x_out = imu_frame_x_in + imu_wall_t;
-imu_slot_y1 = imu_wall_back_y - imu_t - imu_slot_gap;
-imu_lip_y1 = imu_slot_y1 - imu_back_lip_t;
-imu_wall_y0 = imu_wall_back_y - imu_wall_front_gap;
+// IMU 平放托盘几何（仅 imu_mount=1 时使用）
+imu_flat_z0 = base_t + imu_flat_rail_h;       // 板底面 z
+imu_flat_z1 = imu_flat_z0 + imu_t;            // 板上表面 z（上压板坐落面）
+imu_flat_x_in = imu_w / 2 + imu_side_clear;
+imu_flat_y_in = imu_h / 2 + imu_side_clear;
+imu_flat_x_out = imu_flat_x_in + imu_wall_t;
+imu_flat_y_out = imu_flat_y_in + imu_wall_t;
+imu_support_x0 = imu_w / 2 - imu_lip;         // 支撑条/压板内侧边（让开两侧排针）
+imu_ear_cx = imu_flat_x_out + imu_ear_w / 2;  // 螺钉中心 X
 
 // 一颗螺丝的孔：默认机牙通孔 + 背面六角螺母槽（沿 X 做成 1.6mm 长圆孔，容忍 13.0–13.6 孔距）
 module screw_hole(x, z) {
@@ -202,50 +202,53 @@ module gusset(cx, side) {
     }
 }
 
-module imu_tower() {
+// 平放 IMU 托盘：四周围壁定位 + 左右两条支撑条托住板边（中间让开排针）
+// 两侧长排针可朝下穿过底板上的两条贯穿排针槽，也可朝上从压板开口伸出。
+module imu_flat_tray() {
+    // 四周立壁，与底板重叠 0.2mm 保证布尔实体
+    for (sx = [-1, 1])
+        translate([sx == 1 ? imu_flat_x_in : -imu_flat_x_out,
+                   imu_flat_cy - imu_flat_y_out, base_t - 0.2])
+            cube([imu_wall_t, 2 * imu_flat_y_out, imu_flat_z1 - (base_t - 0.2)]);
+    for (sy = [-1, 1])
+        translate([-imu_flat_x_out,
+                   sy == 1 ? imu_flat_cy + imu_flat_y_in : imu_flat_cy - imu_flat_y_out,
+                   base_t - 0.2])
+            cube([2 * imu_flat_x_out, imu_wall_t, imu_flat_z1 - (base_t - 0.2)]);
+
+    // 左右支撑条：只托板边（x ≥ 6.57），中间不接触排针
+    for (sx = [-1, 1]) {
+        x0 = sx == 1 ? imu_support_x0 : -imu_flat_x_out;
+        x1 = sx == 1 ? imu_flat_x_out : -imu_support_x0;
+        translate([x0, imu_flat_cy - imu_h / 2, base_t - 0.2])
+            cube([x1 - x0, imu_h, imu_flat_rail_h + 0.2]);
+    }
+
+    // 压板两侧螺钉的底板螺柱（在托盘外侧）
+    for (sx = [-1, 1])
+        translate([sx * imu_ear_cx, imu_flat_cy, base_t - 0.2])
+            cylinder(h = imu_flat_z1 - (base_t - 0.2), d = imu_boss_d, $fn = 32);
+}
+
+// 单独的 IMU 上压板（平放打印）：相框形，只压住板左右两条边，
+// 中间大开口给元件 let 和两侧长排针（朝上/朝下都让开）。
+module imu_clamp_plate() {
     difference() {
         union() {
-            // 中央立柱墙：底部与底板重叠 2mm
-            translate([-imu_tower_w / 2, imu_wall_back_y, plate_z0])
-                cube([imu_tower_w, imu_tower_t, imu_tower_top - plate_z0]);
-
-            // 背面两侧三角加强筋（位于卡夹外侧，不碰弹性侧壁）
-            for (sx = [-1, 1]) {
-                gx = sx * (imu_tower_w / 2 - 1.2);
-                hull() {
-                    translate([gx - 1.2, imu_wall_back_y - imu_rib_depth, base_t])
-                        cube([2.4, imu_rib_depth + 0.2, 0.6]);
-                    translate([gx - 1.2, imu_wall_back_y - 0.8, base_t])
-                        cube([2.4, 1.0, imu_frame_z0 - base_t]);
-                }
+            difference() {
+                translate([-imu_flat_x_out, -imu_flat_y_out, 0])
+                    cube([2 * imu_flat_x_out, 2 * imu_flat_y_out, imu_clamp_t]);
+                translate([-imu_support_x0, -imu_flat_y_in, -0.1])
+                    cube([2 * imu_support_x0, 2 * imu_flat_y_in, imu_clamp_t + 0.2]);
             }
-
-            // 底部托边：支撑模块下沿，并连接两条侧壁与立柱
-            translate([-imu_frame_x_out, imu_lip_y1, imu_frame_z0])
-                cube([2 * imu_frame_x_out, imu_wall_back_y + 0.2 - imu_lip_y1, imu_bottom_rail_h]);
-
-            // 左右弹性侧壁 + 背面限位唇边 + 压紧筋
-            // 侧壁从底部托边向上悬臂，插入模块时向外弹性让位；没有螺丝/螺母
-            for (sx = [-1, 1]) {
-                translate([sx == 1 ? imu_frame_x_in : -imu_frame_x_out,
-                           imu_wall_y0, imu_frame_z0])
-                    cube([imu_wall_t, imu_wall_y0 - imu_lip_y1, imu_frame_z1 - imu_frame_z0]);
-
-                lip_x0 = (sx == 1) ? (imu_w / 2 - imu_lip) : -imu_frame_x_out;
-                lip_x1 = (sx == 1) ? imu_frame_x_out : -(imu_w / 2 - imu_lip);
-                translate([lip_x0, imu_slot_y1, imu_frame_z0])
-                    cube([lip_x1 - lip_x0, imu_back_lip_t, imu_frame_z1 - imu_frame_z0]);
-
-                rib_x0 = (sx == 1) ? (imu_frame_x_in - imu_grip) : (-imu_frame_x_in - 0.2);
-                translate([rib_x0, imu_wall_y0 - 1.2, imu_board_z0 + 0.8])
-                    cube([imu_grip + 0.2, 1.4, imu_h - 1.3]);
-            }
+            for (sx = [-1, 1])
+                translate([sx == 1 ? -0.2 + imu_flat_x_out : -(imu_flat_x_out + imu_ear_w),
+                           -imu_ear_len / 2, 0])
+                    cube([imu_ear_w + 0.2, imu_ear_len, imu_clamp_t]);
         }
-
-        // 元件/排针让位窗：只切立柱墙，不切底部托边/背面唇边；
-        // 宽度留左右各约 0.87mm 墙面给 PCB 正面限位，高度覆盖整块板以避开两侧排针。
-        translate([-imu_window / 2, imu_wall_back_y - 0.1, imu_board_z0 + 0.05])
-            cube([imu_window, imu_tower_t + 0.2, imu_h + 0.05]);
+        for (sx = [-1, 1])
+            translate([sx * imu_ear_cx, 0, -0.1])
+                cylinder(h = imu_clamp_t + 0.2, d = imu_screw_d, $fn = 24);
     }
 }
 
@@ -271,8 +274,8 @@ module body() {
             gusset( plate_spacing / 2, sx);
         }
 
-        // 中央 IMU 卡夹（imu_mount=1）
-        if (imu_mount == 1) imu_tower();
+        // 平放 IMU 托盘（imu_mount=1）
+        if (imu_mount == 1) imu_flat_tray();
 
         // 叠装/顶盖版：底面往下伸 4 根风扇立柱，给 40x40x20 风扇留进风缝
         if (stack_eff == 1)
@@ -343,6 +346,17 @@ difference() {
                     cube([rib_w, 0.02, rib_h]);
             }
 
+    // IMU 平放托盘：底板两条排针贯穿槽 + 压板螺柱底孔
+    if (imu_mount == 1) {
+        for (sx = [-1, 1])
+            translate([sx * imu_pin_row_x - imu_slot_w / 2,
+                       imu_flat_cy - imu_slot_len / 2, -0.1])
+                cube([imu_slot_w, imu_slot_len, base_t + 0.2]);
+        for (sx = [-1, 1])
+            translate([sx * imu_ear_cx, imu_flat_cy, imu_flat_z1 - imu_pilot_depth])
+                cylinder(h = imu_pilot_depth + 0.1, d = imu_pilot_d, $fn = 24);
+    }
+
     // 口沿倒圆：前后口的锐边各倒 R1.4，排线抽插时不会被刃口刮出白痕。
     // 只切"边"，切不到加强筋（筋内面 cx±9.5，这里只到 cx±9.1）也切不到底板（最低 9.1 > 8）。
     if (fpc_down == 1)
@@ -360,7 +374,14 @@ difference() {
 }
 
 // 叠装版的零件要底面朝下打印：立柱在 -fan_boss_h..0，整体抬到 0 以上再导出
-translate([0, 0, stack_eff == 1 ? fan_boss_h : 0]) mount_all();
+if (imu_mount == 1 && imu_part == 1) {
+    imu_clamp_plate();
+} else if (imu_mount == 1 && imu_part == 2) {
+    translate([0, 0, stack_eff == 1 ? fan_boss_h : 0]) mount_all();
+    translate([0, imu_flat_cy, imu_flat_z1]) imu_clamp_plate();
+} else {
+    translate([0, 0, stack_eff == 1 ? fan_boss_h : 0]) mount_all();
+}
 
 echo(str("baseline = ", baseline, " mm, plate spacing = ", plate_spacing, " mm"));
 if (lid == 1)
@@ -372,9 +393,10 @@ if (fpc_down == 1)
              rib_w, " x ", rib_h, "，前口 ", rib_zf, "..", rib_zf + rib_h, "，后口 ", rib_zb, "..", rib_zb + rib_h,
              "，口沿 R", lip_r));
 if (imu_mount == 1)
-    echo(str("IMU 卡夹版：模块 ", imu_w, "x", imu_h, "x", imu_t, "，镜头中心 z=", lens_z,
-             "（上移 ", raise_z, "），排线斜槽前口 ", rib_zf, "..", rib_zf + rib_h,
-             "，后口 ", rib_zb, "..", rib_zb + rib_h, "，元件让位窗宽 ", imu_window, "（高覆盖整块板）"));
+    echo(str("IMU 平放托盘版：板 ", imu_w, "x", imu_h, "x", imu_t, "，中心 y=", imu_flat_cy,
+             "，板底 z=", imu_flat_z0, "，板顶 z=", imu_flat_z1,
+             "，排针槽 ", imu_slot_w, "x", imu_slot_len, "×2，压板厚 ", imu_clamp_t,
+             "，M2 自攻底孔×2 中心 x=±", imu_ear_cx, "，镜头中心 z=", lens_z, "（上移 ", raise_z, "）"));
 if (imu_mount == 1 && fpc_down == 0)
     echo("提示：imu_mount=1 配合 fpc_down=1 才是完整新版本（抬高镜头+排线槽+IMU 卡夹）");
 echo(str("PCB 架空 ", standoff_h, " mm，M2 ", screw_mode == 0 ? "自攻×8" : str("机牙×8 + 六角螺母×8（对边 ", nut_af, "，深 ", nut_h, "）"), "，孔距 ", hole_dx, "x", hole_dy));
