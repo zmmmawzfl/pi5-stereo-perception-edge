@@ -199,7 +199,7 @@ rect(d, ax(cy - bar_half), az(bar_z1), ax(cy + bar_half), az(z1), BLUE_FILL, BLU
 for sy in (-1, 1):
     yy = cy + sy * screw_y
     # 螺母槽/螺母（顶面往下 1.9）
-    rect(d, ax(yy - 2.15), az(bar_z1), ax(yy + 2.15), az(bar_z1 - 2.0), PAPER, BLUE_EDGE, 1)
+    rect(d, ax(yy - 2.45), az(bar_z1), ax(yy + 2.45), az(bar_z1 - 2.0), PAPER, BLUE_EDGE, 1)
     rect(d, ax(yy - 1.7), az(bar_z1 - 0.2), ax(yy + 1.7), az(bar_z1 - 1.7), STEEL, INK, 1)
     # 螺杆（M2x12，从底部沉孔 z=3 到 z=15）
     rect(d, ax(yy - 0.45), az(15.2), ax(yy + 0.45), az(head_cb), STEEL, INK, 1)
@@ -224,7 +224,7 @@ labels = [
     ('PCB 空面朝上、元件朝下', GREEN_D, (ax(cy - 4), az(z0))),
     ('两侧 6+6 长排针焊在空面，针朝上（在 x=±5）', GREY, (ax(cy - 7), az(14.5))),
     ('小压板放在两排排针之间，压住板中央', BLUE_EDGE, (ax(cy), az(15.2))),
-    ('压板两端 M2 六角螺母槽：对边 3.7 / 对角 4.27，深 2.0', DIM, (ax(cy - screw_y), az(bar_z1 - 0.5))),
+    ('压板两端 M2 六角螺母槽：对边 4.3 / 对角 4.97，深 2.0', DIM, (ax(cy - screw_y), az(bar_z1 - 0.5))),
     ('2×M2×10（头≤Ø4.0）由底板底部沉孔深5.2拧入', DIM, (ax(cy + screw_y), az(1.5))),
     ('板下净空 3.0，给元件/焊点；支撑条只托左右板边', TAN_D, (ax(cy + 5), az(9.0))),
 ]
@@ -286,8 +286,8 @@ rect(d, bx(-bar_w / 2), by(bar_half), bx(bar_w / 2), by(-bar_half), None, BLUE_E
 for sy in (-1, 1):
     px, py = bx(0), by(sy * screw_y)
     # 六角螺母槽（示意）
-    hexpts = [(px + 2.135 * SB * math.cos(math.radians(60 * k)),
-               py - 2.135 * SB * math.sin(math.radians(60 * k))) for k in range(6)]
+    hexpts = [(px + 2.483 * SB * math.cos(math.radians(60 * k)),
+               py - 2.483 * SB * math.sin(math.radians(60 * k))) for k in range(6)]
     d.polygon(hexpts, fill=PAPER, outline=BLUE_EDGE)
     d.ellipse([px - 1.1 * SB, py - 1.1 * SB, px + 1.1 * SB, py + 1.1 * SB], fill=None, outline=BLUE_EDGE, width=2)
     d.ellipse([px - 3, py - 3, px + 3, py + 3], fill=BLUE_EDGE)
@@ -301,7 +301,7 @@ dim_v(d, by(bar_half), by(-bar_half), bx(8.87) + 38, '小压板长 25.0', 14, BL
 dim_v(d, by(10.95), by(-10.95), bx(8.87) + 152, '托盘含凸台 21.9', 14, TAN_D, 4, 'right')
 dim_v(d, by(cy + screw_y) - by(cy), 0, 0, '', 1) if False else None
 # 底部说明 + 坐标轴
-text(d, 960, 650, '小压板两端 M2 六角螺母槽（对边 3.7 / 对角 4.27，深 2.0；按实测螺母对角≈4.0）', 13, BLUE_EDGE)
+text(d, 960, 650, '小压板两端 M2 六角螺母槽（对边 4.3 / 对角 4.97，深 2.0；按实测螺母对边≈4.0）', 13, BLUE_EDGE)
 ny = wrapped(d, 960, 676, '2×M2×10 螺钉从底板底部沉孔（Ø4.0 深5.2）向上拧入；压板只压板中央，不碰两侧排针（左右各留 0.53）', 13, DIM, 700, 21)
 ny = wrapped(d, 960, ny + 2, 'Pin1 方形焊盘朝底板后方 -Y；模块空面朝上，元件面朝下；三轴方向按实物记录后标定。', 12, GREY, 700, 20)
 ox, oy = 1695, 660
@@ -364,14 +364,14 @@ legend = [
     '② 元件面朝下：板底 z=11，底板顶 z=8，净空 3.0 mm（元件/焊点高度需小于 3.0；可调 imu_flat_rail_h）；',
     '③ 小压板（6.4×25×3.0）单独打印，放在两排排针之间，压住板中央空面；与两侧排针各留 0.53；',
     '④ 左右支撑条只托板边 1.0 mm（x=6.57..7.57），中间让开元件；',
-    '⑤ 前后的 2×M2×10 螺钉（头≤Ø4.0）由底板底部沉孔（Ø4.0 深5.2）向上拧入压板两端 M2 六角螺母槽（对边3.7/深2.0）；',
+    '⑤ 前后的 2×M2×10 螺钉（头≤Ø4.0）由底板底部沉孔（Ø4.0 深5.2）向上拧入压板两端 M2 六角螺母槽（对边4.3/深2.0）；',
     'z 层：底板顶 8 / 板底 11 / 板顶 12.6 / 压板顶 15.6（总高 48 含相机立板）；',
 ]
 ly = 1580
 for s in legend:
     text(d, 50, ly, s, 13, INK)
     ly += 24
-text(d, 50, ly + 6, '螺母槽按实测对角≈4.0（对边3.7）做；若实际是标准M2（对角≈4.6）请改 imu_nut_af=4.3 重导；板厚改 imu_t；净空改 imu_flat_rail_h。', 12, GREY)
+text(d, 50, ly + 6, '螺母槽按实测对边≈4.0（标准 M2）做：槽对边4.3/对角4.97、深2.0；若螺母偏小/偏大可改 imu_nut_af 重导；板厚改 imu_t；净空改 imu_flat_rail_h。', 12, GREY)
 
 # ================= Panel D: 表格与说明 =================
 X0 = 930
@@ -381,7 +381,7 @@ rows = [
     ('支架主体 v6', '130×38×48；镜头 z30；槽 14.5–18 / 12–15.5', '1 件 / PETG'),
     ('IMU 托盘', '内腔 15.34×15.54；中心 y=-17.9', '与主体一体'),
     ('支撑条', '高 3.0，只托左右板边 1.0；中间让开元件', '一体打印'),
-    ('小压板（单独）', '6.4×25×3.0；M2 螺母槽 对边3.7 深2.0', '1 件 / 平放打印'),
+    ('小压板（单独）', '6.4×25×3.0；M2 螺母槽 对边4.3 深2.0', '1 件 / 平放打印'),
     ('螺钉 / 螺母', '2×M2×10 + M2螺母×2；沉孔Ø4.0深5.2', '过孔 Ø2.2'),
     ('IMU 模块', '15.14×15.34×1.6；空面上/元件下', '6+6 排针朝上'),
 ]
@@ -424,7 +424,7 @@ notes = [
     '• 尚未打印试装：请实测模块板厚、排针塑胶/针长、板下元件高度、螺丝头径/头高；',
     '• 参数：板厚 imu_t；松紧 imu_side_clear；净空 imu_flat_rail_h；小压板 imu_bar_w/len/t；',
     '  螺母槽 imu_nut_af/imu_nut_depth；底部沉孔 imu_head_d/imu_head_cb；螺钉中心 imu_bar_screw_y；',
-    '• 螺母槽默认按实拍对角≈4.0（对边3.7、深2.0）；若你量的是标准M2对边4.0（对角≈4.6），把 imu_nut_af 改为 4.3 重导；',
+    '• 螺母槽按实测对边≈4.0（标准M2）做：槽对边4.3/对角4.97、深2.0；若螺母偏小/偏大可改 imu_nut_af 重导；',
     '• 螺丝用 M2×10 盘头/圆柱头（头径 ≤4.0；沉孔深 5.2 可容纳常见头高）；头更大请加大 imu_head_d/imu_head_cb；',
     '• 模块丝印 X/Y/Z 轴方向与相机外参，装好后需按 docs/imu.md 记录并标定。',
 ]
