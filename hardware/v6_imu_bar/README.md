@@ -16,6 +16,15 @@
 | `camera_mount_80_imu_flat_iso.png` | 装配等轴预览 |
 | `make_imu_flat_views.py` | 重新生成尺寸示意图 |
 
+## 核对用图（相机 + 传感器）
+
+- 相机立板 + IMU 托盘正视尺寸图：[camera_mount_front_dims.png](camera_mount_front_dims.png)（由 `make_front_view.py` 生成）
+- 传感器托盘/小压板四面板尺寸图：[camera_mount_80_imu_flat_dims.png](camera_mount_80_imu_flat_dims.png)
+- 装配占位预览：[assembly_iso_front.png](assembly_iso_front.png) / [assembly_iso_rear.png](assembly_iso_rear.png)
+
+> 占位预览里的绿色块（相机 PCB / IMU PCB）和灰色排针/黑色元件只是**示意占位**，用来核对位置和间隙，**不属于 STL**；
+> 实际打印 STL 只有支架主体 `stl/camera_mount_b80_fpc_down_imu.stl` 和单独小压板 `stl/imu_bar_plate.stl`。
+
 ## 这一版的做法
 
 - **PCB 空面（无元件面）朝上，元件面朝下**；
