@@ -34,31 +34,28 @@ nut_bridge = 1;         // 1 = 通孔顶部加 45° 泪滴，防止水平孔顶�
 lens_dx = 0;            // 镜头中心相对板中心的 X 偏移
 lens_dz = 0;            // 镜头中心相对板中心的 Z 偏移
 
-/* [IMU：ICM-45686 模块（15.14 x 15.34 mm，空面朝上/元件朝下，排针朝上）] */
-imu_mount = 0;          // 1 = v6：平放 IMU 托盘 + 两排针间小压板（底部 M2 螺钉）+ 镜头/槽上移 imu_raise_z
+/* [IMU：ICM-45686 模块（15.14 x 15.34 mm，平放，两侧长排针）] */
+imu_mount = 0;          // 1 = v6：平放 IMU 托盘+压板 + 镜头/过线槽上移 imu_raise_z
 imu_raise_z = 4;        // imu_mount=1 时镜头中心、立板、排线槽整体上移量（mm）
-imu_part = 0;           // 0=支架主体（含托盘/前后螺孔凸台）, 1=中央小压板（单独打印）, 2=主体+压板并排预览
+imu_part = 0;           // 0=支架主体（含托盘/排针槽/螺柱）, 1=IMU 压板（单独打印）, 2=主体+压板并排预览
 imu_w = 15.14;          // 模块 PCB 宽 X（平放后 X 向）
 imu_h = 15.34;          // 模块 PCB 高 Y（平放后 Y 向）
 imu_t = 1.6;            // 模块 PCB 厚 Z（卡尺实测；常见 1.6）
 imu_side_clear = 0.10;  // 托盘侧壁与板边单边间隙
 imu_wall_t = 1.2;       // 托盘立壁厚
-imu_lip = 1.0;          // 底部支撑条托住板边的宽度
-imu_flat_rail_h = 3.0;  // 支撑条高出底板顶面高度（元件朝下时给板下元件/焊点留空）
-imu_flat_cy = -18.25;   // 平放托盘中心 Y（后移/前移后给前后螺钉凸台留位，避开三脚架螺母槽）
+imu_lip = 1.0;          // 底部支撑条 / 上压板压住板边的宽度
+imu_flat_rail_h = 3.0;  // 支撑条高出底板顶面高度（给板下排针塑胶留空）
+imu_flat_cy = -19.5;    // 平放托盘中心 Y（在两相机之后，避开三脚架螺母槽）
+imu_slot_w = 2.9;       // 底板排针过槽宽 X（每排一条，贯穿底板）
+imu_slot_len = 15.5;    // 排针过槽长 Y（覆盖 15.24 长排针塑胶，且不切前后立壁）
 imu_pin_row_x = 5.0;    // 排针两排中心距 10 mm → 板中心左右各 5 mm
-// 单独打印的小压板：放在两排排针之间，只压板中央；两端带 M2 六角螺母槽
-imu_bar_w = 6.4;        // 小压板宽 X（排针塑胶内缘约 x=±3.73，左右留 0.53）
-imu_bar_len = 25.0;     // 小压板长 Y（覆盖板长并把两端螺钉放到板外）
-imu_bar_t = 3.0;        // 小压板厚 Z
-imu_bar_screw_y = 9.35; // 螺钉中心距托盘中心 Y（在板边 7.67 之外）
-imu_nut_af = 4.3;       // M2 六角螺母槽对边（M2 螺母对边 4.0 + 0.3 间隙）
-imu_nut_depth = 1.9;    // 螺母槽深（从压板顶面往下；M2 螺母厚 1.6）
-imu_screw_d = 2.2;      // M2 螺杆过孔（压板/底板/凸台）
-imu_head_d = 4.0;       // 底板底部螺钉头沉孔直径（M2 盘头 Ø≈3.8）
-imu_head_cb = 3.0;      // 底部沉孔深度（z=0..3，M2x12 螺杆从 z=3 起穿到 z=15）
-imu_lug_w = 5.0;        // 底板前后螺钉凸台宽 X
-imu_lug_y_out = 10.95;  // 前后凸台外缘距托盘中心 Y（内缘在 y=7.77，避让板边）
+imu_clamp_t = 2.0;      // 上压板厚度
+imu_ear_w = 5.0;        // 压板两侧螺钉耳宽 X
+imu_ear_len = 5.4;      // 压板两侧螺钉耳长 Y
+imu_screw_d = 2.4;      // 压板螺钉过孔
+imu_pilot_d = 1.8;      // 底板螺柱自攻底孔（M2）
+imu_boss_d = 4.6;       // 底板螺柱外径
+imu_pilot_depth = 8.0;  // 底孔深度（从板顶面往下）
 raise_z = (imu_mount == 1) ? imu_raise_z : 0;
 
 /* [Mount] */
@@ -135,12 +132,13 @@ tee_apex = sqrt(2) * screw_clear_d / 2;  // 泪滴顶点离孔心高度：切线
 
 // IMU 平放托盘几何（仅 imu_mount=1 时使用）
 imu_flat_z0 = base_t + imu_flat_rail_h;       // 板底面 z
-imu_flat_z1 = imu_flat_z0 + imu_t;            // 板上表面 z（小压板坐落面）
+imu_flat_z1 = imu_flat_z0 + imu_t;            // 板上表面 z（上压板坐落面）
 imu_flat_x_in = imu_w / 2 + imu_side_clear;
 imu_flat_y_in = imu_h / 2 + imu_side_clear;
 imu_flat_x_out = imu_flat_x_in + imu_wall_t;
 imu_flat_y_out = imu_flat_y_in + imu_wall_t;
-imu_support_x0 = imu_w / 2 - imu_lip;         // 支撑条内侧边（只托左右板边）
+imu_support_x0 = imu_w / 2 - imu_lip;         // 支撑条/压板内侧边（让开两侧排针）
+imu_ear_cx = imu_flat_x_out + imu_ear_w / 2;  // 螺钉中心 X
 
 // 一颗螺丝的孔：默认机牙通孔 + 背面六角螺母槽（沿 X 做成 1.6mm 长圆孔，容忍 13.0–13.6 孔距）
 module screw_hole(x, z) {
@@ -204,9 +202,8 @@ module gusset(cx, side) {
     }
 }
 
-// 平放 IMU 托盘：四周围壁定位 + 左右两条支撑条托住板边；
-// 元件面朝下（板下留 3.0 净空），空面朝上，排针焊在朝上表面并朝上。
-// 前后各有一个凸台，给底部装入的 M2 螺钉让出过孔和沉头孔。
+// 平放 IMU 托盘：四周围壁定位 + 左右两条支撑条托住板边（中间让开排针）
+// 两侧长排针可朝下穿过底板上的两条贯穿排针槽，也可朝上从压板开口伸出。
 module imu_flat_tray() {
     // 四周立壁，与底板重叠 0.2mm 保证布尔实体
     for (sx = [-1, 1])
@@ -219,7 +216,7 @@ module imu_flat_tray() {
                    base_t - 0.2])
             cube([2 * imu_flat_x_out, imu_wall_t, imu_flat_z1 - (base_t - 0.2)]);
 
-    // 左右支撑条：只托板边（x = 6.57..7.57），中间空出让元件/焊点朝下
+    // 左右支撑条：只托板边（x ≥ 6.57），中间不接触排针
     for (sx = [-1, 1]) {
         x0 = sx == 1 ? imu_support_x0 : -imu_flat_x_out;
         x1 = sx == 1 ? imu_flat_x_out : -imu_support_x0;
@@ -227,28 +224,31 @@ module imu_flat_tray() {
             cube([x1 - x0, imu_h, imu_flat_rail_h + 0.2]);
     }
 
-    // 前后螺钉凸台：内缘从立壁内面 7.77 才开始，不侵入板边/元件区域；
-    // 外缘到 ±10.7，凸台顶 z=12.6，承托小压板两端并容纳底部螺钉过孔。
-    for (sy = [-1, 1])
-        translate([-imu_lug_w / 2,
-                   sy == 1 ? imu_flat_cy + imu_flat_y_in : imu_flat_cy - imu_lug_y_out,
-                   base_t - 0.2])
-            cube([imu_lug_w, imu_lug_y_out - imu_flat_y_in,
-                  imu_flat_z1 - (base_t - 0.2)]);
+    // 压板两侧螺钉的底板螺柱（在托盘外侧）
+    for (sx = [-1, 1])
+        translate([sx * imu_ear_cx, imu_flat_cy, base_t - 0.2])
+            cylinder(h = imu_flat_z1 - (base_t - 0.2), d = imu_boss_d, $fn = 32);
 }
 
-// 单独打印的小压板（平放打印）：6.4 x 24.6 x 3.0 mm，放在两排排针之间，
-// 压住板中央空面；两端各有一个贯通螺钉孔 + 从顶面进入的 M2 六角螺母槽。
-module imu_bar_plate() {
+// 单独的 IMU 上压板（平放打印）：相框形，只压住板左右两条边，
+// 中间大开口给元件 let 和两侧长排针（朝上/朝下都让开）。
+module imu_clamp_plate() {
     difference() {
-        translate([-imu_bar_w / 2, -imu_bar_len / 2, 0])
-            cube([imu_bar_w, imu_bar_len, imu_bar_t]);
-        for (sy = [-1, 1])
-            translate([0, sy * imu_bar_screw_y, -0.1])
-                cylinder(h = imu_bar_t + 0.2, d = imu_screw_d, $fn = 24);
-        for (sy = [-1, 1])
-            translate([0, sy * imu_bar_screw_y, imu_bar_t - imu_nut_depth])
-                cylinder(h = imu_nut_depth + 0.1, d = imu_nut_af / cos(30), $fn = 6);
+        union() {
+            difference() {
+                translate([-imu_flat_x_out, -imu_flat_y_out, 0])
+                    cube([2 * imu_flat_x_out, 2 * imu_flat_y_out, imu_clamp_t]);
+                translate([-imu_support_x0, -imu_flat_y_in, -0.1])
+                    cube([2 * imu_support_x0, 2 * imu_flat_y_in, imu_clamp_t + 0.2]);
+            }
+            for (sx = [-1, 1])
+                translate([sx == 1 ? -0.2 + imu_flat_x_out : -(imu_flat_x_out + imu_ear_w),
+                           -imu_ear_len / 2, 0])
+                    cube([imu_ear_w + 0.2, imu_ear_len, imu_clamp_t]);
+        }
+        for (sx = [-1, 1])
+            translate([sx * imu_ear_cx, 0, -0.1])
+                cylinder(h = imu_clamp_t + 0.2, d = imu_screw_d, $fn = 24);
     }
 }
 
@@ -346,14 +346,15 @@ difference() {
                     cube([rib_w, 0.02, rib_h]);
             }
 
-    // IMU 平放托盘：前后凸台的 M2 通孔 + 底板底部沉头孔（螺钉由底部装入）
+    // IMU 平放托盘：底板两条排针贯穿槽 + 压板螺柱底孔
     if (imu_mount == 1) {
-        for (sy = [-1, 1]) {
-            translate([0, imu_flat_cy + sy * imu_bar_screw_y, -0.1])
-                cylinder(h = imu_flat_z1 + 0.2, d = imu_screw_d, $fn = 24);
-            translate([0, imu_flat_cy + sy * imu_bar_screw_y, -0.1])
-                cylinder(h = imu_head_cb + 0.1, d = imu_head_d, $fn = 24);
-        }
+        for (sx = [-1, 1])
+            translate([sx * imu_pin_row_x - imu_slot_w / 2,
+                       imu_flat_cy - imu_slot_len / 2, -0.1])
+                cube([imu_slot_w, imu_slot_len, base_t + 0.2]);
+        for (sx = [-1, 1])
+            translate([sx * imu_ear_cx, imu_flat_cy, imu_flat_z1 - imu_pilot_depth])
+                cylinder(h = imu_pilot_depth + 0.1, d = imu_pilot_d, $fn = 24);
     }
 
     // 口沿倒圆：前后口的锐边各倒 R1.4，排线抽插时不会被刃口刮出白痕。
@@ -374,10 +375,10 @@ difference() {
 
 // 叠装版的零件要底面朝下打印：立柱在 -fan_boss_h..0，整体抬到 0 以上再导出
 if (imu_mount == 1 && imu_part == 1) {
-    imu_bar_plate();
+    imu_clamp_plate();
 } else if (imu_mount == 1 && imu_part == 2) {
     translate([0, 0, stack_eff == 1 ? fan_boss_h : 0]) mount_all();
-    translate([0, imu_flat_cy, imu_flat_z1]) imu_bar_plate();
+    translate([0, imu_flat_cy, imu_flat_z1]) imu_clamp_plate();
 } else {
     translate([0, 0, stack_eff == 1 ? fan_boss_h : 0]) mount_all();
 }
@@ -392,11 +393,10 @@ if (fpc_down == 1)
              rib_w, " x ", rib_h, "，前口 ", rib_zf, "..", rib_zf + rib_h, "，后口 ", rib_zb, "..", rib_zb + rib_h,
              "，口沿 R", lip_r));
 if (imu_mount == 1)
-    echo(str("IMU 平放托盘版（元件朝下/排针朝上）：板 ", imu_w, "x", imu_h, "x", imu_t,
-             "，中心 y=", imu_flat_cy, "，板底 z=", imu_flat_z0, "，板顶 z=", imu_flat_z1,
-             "，小压板 ", imu_bar_w, "x", imu_bar_len, "x", imu_bar_t,
-             "，2×M2x12 底部装入+顶部螺母槽，螺钉中心 y=±", imu_bar_screw_y,
-             "，镜头中心 z=", lens_z, "（上移 ", raise_z, "）"));
+    echo(str("IMU 平放托盘版：板 ", imu_w, "x", imu_h, "x", imu_t, "，中心 y=", imu_flat_cy,
+             "，板底 z=", imu_flat_z0, "，板顶 z=", imu_flat_z1,
+             "，排针槽 ", imu_slot_w, "x", imu_slot_len, "×2，压板厚 ", imu_clamp_t,
+             "，M2 自攻底孔×2 中心 x=±", imu_ear_cx, "，镜头中心 z=", lens_z, "（上移 ", raise_z, "）"));
 if (imu_mount == 1 && fpc_down == 0)
     echo("提示：imu_mount=1 配合 fpc_down=1 才是完整新版本（抬高镜头+排线槽+IMU 卡夹）");
 echo(str("PCB 架空 ", standoff_h, " mm，M2 ", screw_mode == 0 ? "自攻×8" : str("机牙×8 + 六角螺母×8（对边 ", nut_af, "，深 ", nut_h, "）"), "，孔距 ", hole_dx, "x", hole_dy));
