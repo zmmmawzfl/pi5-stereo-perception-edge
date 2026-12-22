@@ -45,7 +45,7 @@ imu_side_clear = 0.10;  // 托盘侧壁与板边单边间隙
 imu_wall_t = 1.2;       // 托盘立壁厚
 imu_lip = 1.0;          // 底部支撑条托住板边的宽度
 imu_flat_rail_h = 3.0;  // 支撑条高出底板顶面高度（元件朝下时给板下元件/焊点留空）
-imu_flat_cy = -17.9;    // 平放托盘中心 Y（在底板后缘 -30 与三脚架螺母槽前缘 -5.63 之间居中，给前后沉孔留边）
+imu_flat_cy = -17.9;    // 平放托盘中心 Y（底板后缘 -30 与前侧留量之间居中，给前后沉孔留边；底部不再开三脚架槽）
 imu_pin_row_x = 5.0;    // 排针两排中心距 10 mm → 板中心左右各 5 mm
 // 单独打印的小压板：放在两排排针之间，只压板中央；两端带 M2 六角螺母槽
 imu_bar_w = 6.4;        // 小压板宽 X（排针塑胶内缘约 x=±3.73，左右留 0.53）
@@ -289,22 +289,8 @@ module mount_all() {
 difference() {
     body();
 
-    // 底板前后四角留安装孔：前侧 Y=+4（扎带/螺丝），叠装时这两个孔就是往前走线柱的螺钉孔
-    for (sx = [-1, 1]) {
-        translate([sx * (base_len / 2 - 6), 4, -fan_boss_h - 0.1])
-            cylinder(h = base_t + fan_boss_h + 0.2, d = 3.4, center = false);
-    }
-
-    // 1/4-20 三脚架：底部平贴床面，螺母从底部嵌入
-    translate([0, 0, -0.1])
-        cylinder(h = base_t + 0.2, d = tripod_d, center = false);
-    translate([0, 0, -0.1])
-        cylinder(h = tripod_trap_h, d = tripod_trap_d, center = false, $fn = 6);
-
-    // 螺母入口倒角：Ø12 > 六角对边 11.26，只在 6 条边处各削 0.371 mm，
-    // 相当于把槽口稍许喇叭开，螺母好放（不是螺钉头沉孔，13 对角坑已经比它大）
-    translate([0, 0, -0.1])
-        cylinder(h = 1.2, d = 12.0, center = false);
+    // 新版：底板底部不预开三脚架槽/六角槽，也不开安装孔；
+    // 等小车车架到货后再统一选位置开安装孔/挖空。
 
     if (stack_eff == 1) {
         // 后侧两个 M3 立柱孔（叠装时 M3x55 从这里穿下去，进托盘的螺母）
