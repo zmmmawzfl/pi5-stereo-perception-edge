@@ -41,7 +41,7 @@ IMX219 的 1640×1232 是 2×2 合并全视场模式，支持宽帧率范围；�
 
 默认档让 ISP 把整幅 1640×1232 缩到 640×480：视场不变，只是分辨率降低，缩放由 PiSP 硬件完成。需要对比旧路径时，把 `camera.isp_output` 设为 `false`，主输出会回到 1640×1232，再由发布端 `INTER_AREA` 缩放。
 
-`hardware/` 包含支架 STL、装配说明和尺寸图。换支架、换镜头或动过相机后必须重新标定。
+`hardware/` 包含支架 STL、装配说明和尺寸图；**当前 v6 平放 IMU 托盘/小压板在 [hardware/v6_imu_bar/](hardware/v6_imu_bar/README.md)**（空面朝上、排针朝上、2×M2×10 底部螺钉、无需支撑、尚未打印试装）。换支架、换镜头或动过相机后必须重新标定。
 
 ## 安装
 
@@ -150,3 +150,4 @@ Host 先起订阅端，再起 Edge；PUB/SUB 不保留历史。默认帧端口 5
 - [IMU 接口（ICM-45686）](docs/imu.md)
 - [Host 文档](https://github.com/zmmmawzfl/pi5-stereo-perception-host)
 - [支架与硬件](hardware/README.md)
+- [v6 平放 IMU 托盘与打印说明](hardware/v6_imu_bar/README.md)
