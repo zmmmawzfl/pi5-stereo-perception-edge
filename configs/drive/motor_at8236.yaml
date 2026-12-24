@@ -1,0 +1,53 @@
+# Yahboom AT8236 双路有刷电机驱动模块（标准版）默认配置 —— Raspberry Pi 5 / Edge
+# 配套代码：pi/drive/*、pi/tools/cmd_vel_drive.py、pi/tools/motor_probe.py
+# 文档：docs/motor_drive.md
+#
+# 安全约定（三重联锁，缺一不可，详见 docs/motor_drive.md）：
+#   1) backend: lgpio（或在命令行显式 --backend lgpio）
+#   2) enable_motors: true（本文件显式打开）
+#   3) 命令行显式 --enable
+# 默认 backend: dry + enable_motors: false：任何工具只做 dry-run，不初始化 lgpio、不碰 GPIO。
+# 命令行 --backend dry 可强制 dry-run；--enable 与 dry backend 同时出现会报错退出(2)。
+#
+# 接线（Yahboom RPi 教程默认值，与模块丝印对应；接线前务必断电并核对丝印）：
+#   AIN1=GPIO17, AIN2=GPIO18, BIN1=GPIO22, BIN2=GPIO23
+#   逻辑输入 3.3V 兼容；Pi 与 AT8236 模块必须共地；电池 5–12V 只接模块，禁止用 Pi 给电机供电，
+#   禁止把模块 5V 输出与 Pi 5V 硬并。
+#   保留/占用 GPIO（禁止用于电机/编码器）：0/1（保留）、8/9/10/11（SPI0/IMU）、12/13（内核 pwm-2chan）。
+#
+# 所有字段（除 encoders 可选外）均为必填；未知字段/重复键/类型或范围错误会报带路径的 ValueError。
+drive:
+  # dry | lgpio。dry=只记录逻辑占空比，不初始化 lgpio；lgpio=真实软件 PWM 输出（仍需下面两项联锁）。
+  backend: dry
+  # 真实输出必须先在本文件显式改为 true，并在命令行再传 --enable（即使 backend 已是 lgpio）。
+  enable_motors: false
+  # lgpio.tx_pwm 软件定时 PWM 频率（Hz），允许 0.1..10000。500 较安静；50 会明显可闻；过高占 CPU/抖动大。
+  pwm_frequency_hz: 500.0
+  # 最高占空比上限（0 < max_duty <= 1），留余量保护电机/驱动；同时限制差速混控后的轮端占空比。
+  max_duty: 0.85
+  # 占空比死区（>= 0）：|duty| 小于该值时按 0 处理，避免电机堵转嗡鸣/低速死区抖动；0 表示不启用。
+  deadband: 0.0
+  # 斜坡时间（秒，>= 0）：0=不限制（立即响应）；>0 时由控制器把占空比按时间线性逼近目标。
+  ramp_s: 0.0
+  # 看门狗超时（秒，>= 0）：超过该时间未收到合法指令则自动停车并打印 WATCHDOG；0=关闭（危险，仅调试）。
+  timeout_s: 0.6
+  # 指令限幅（与 Host bridge 的 0.6 / 1.5 独立；底盘先保守）。超限帧会被拒绝（计入 rejected）。
+  max_linear_mps: 0.35
+  max_angular_rps: 1.2
+  # 电机方向修正：实车测试轮子转向相反时把对应项改为 true（不要改接线）。
+  left_invert: false
+  right_invert: false
+  # 电机驱动引脚（AT8236 真值表：IN1=PWM/IN2=L 正转；IN1=L/IN2=PWM 反转；两路 L 滑行；两路 H 刹车）。
+  pins:
+    left: {in1: 17, in2: 18}    # AIN1, AIN2
+    right: {in1: 22, in2: 23}   # BIN1, BIN2
+  # 编码器引脚：仅预留（与模块丝印 E1A/E1B/E2A/E2B 一致），本轮软件不读取、不占用、不参与闭环；
+  # 仍做范围/保留/冲突校验。后续做里程计/闭环时再启用。
+  encoders:
+    left: {a: 20, b: 21}        # E1A, E1B
+    right: {a: 26, b: 27}       # E2A, E2B
+  # 底盘几何：以下为占位值，必须按实车实测（轮胎半径、两轮中心距）修改后再用于 cmd_vel！
+  geometry:
+    wheel_radius_m: 0.0325      # 占位：轮胎半径（m），按实车轮胎实测修改
+    track_width_m: 0.16         # 占位：两轮中心距（m），按实车两轮中心实测修改
+    max_wheel_speed_mps: 0.35   # 单轮线速度上限（m/s）

@@ -12,6 +12,7 @@
 - JPEG 编码 + ZMQ 发布；
 - 可选手动曝光/增益，关闭 AE 后用于真值验收和弱纹理 A/B；
 - 可选 IMU 接口（ICM-45686 SPI 探针、Pi 5 GPIO 接线/时序设计、`--stats` 抖动测量；默认关闭，未接 VIO）；
+- AT8236 双路电机驱动：真值表底层、差速混控、看门狗/斜坡控制器 + `motor_probe`/`cmd_vel_drive`（默认 dry-run，真实输出需三条件联锁；见 [docs/motor_drive.md](docs/motor_drive.md)；尚未接真实电机/编码器）；
 - 棋盘格采集、装配体检、录制和诊断工具；
 - 可选 15 / 30 / 40 fps 配置。
 
@@ -141,6 +142,7 @@ Host 先起订阅端，再起 Edge；PUB/SUB 不保留历史。默认帧端口 5
 - 40 fps 曝光预算只有约 25 ms，低光噪声明显；默认 30 fps，弱光可退回 15 fps。
 - raw BGR 带宽高，只用于离线 A/B；生产默认 JPEG。
 - 更换镜头、支架或相机位置后必须重新标定。
+- AT8236 驱动目前只有 dry-run、单测与离线链路验证，尚未接真实电机、编码器或里程计；真实输出必须同时满足 `backend=lgpio`、配置 `enable_motors: true`、命令行 `--enable`，首次上电必须架空车轮、小占空比、手边可断电。
 
 ## 文档
 
@@ -149,6 +151,7 @@ Host 先起订阅端，再起 Edge；PUB/SUB 不保留历史。默认帧端口 5
 - [联调运行手册](docs/runbook.md)
 - [IMU 接口（ICM-45686）](docs/imu.md)
 - [IMU 接线、采样时序与 SPI 事务/RT 方案](docs/imu_timing.md)
+- [AT8236 双路电机驱动（dry-run / 真实输出联锁）](docs/motor_drive.md)
 - [Host 文档](https://github.com/zmmmawzfl/pi5-stereo-perception-host)
 - [支架与硬件](hardware/README.md)
 - [v6 平放 IMU 托盘与打印说明](hardware/v6_imu_bar/README.md)
