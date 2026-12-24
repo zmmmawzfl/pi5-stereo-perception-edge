@@ -47,6 +47,11 @@ imu_lip = 1.0;          // 底部支撑条托住板边的宽度
 imu_flat_rail_h = 3.0;  // 支撑条高出底板顶面高度（元件朝下时给板下元件/焊点留空）
 imu_flat_cy = -17.9;    // 平放托盘中心 Y（底板后缘 -30 与前侧留量之间居中，给前后沉孔留边；底部不再开三脚架槽）
 imu_pin_row_x = 5.0;    // 排针两排中心距 10 mm → 板中心左右各 5 mm
+imu_pin_long_len = 6.0; // 排针长端（朝上；用户实测 6 mm）
+imu_pin_tail_len = 3.2; // 排针短端（从塑胶底到针尖；用户实测约 3.2 mm）
+imu_pin_block_clear = 1.1; // 板底到定位台顶面的距离（给焊点/板下元件留余量）
+imu_pin_hole_d = 1.8;   // 短针定位盲孔直径（针脚 0.64 方针；相邻孔间壁 0.74）
+imu_pin_hole_depth = 3.2; // 定位盲孔深度（从台顶往下；孔底在底板内）
 // 单独打印的小压板：放在两排排针之间，只压板中央；两端带 M2 六角螺母槽
 imu_bar_w = 6.4;        // 小压板宽 X（排针塑胶内缘约 x=±3.73，左右留 0.53）
 imu_bar_len = 25.0;     // 小压板长 Y（覆盖板长并把两端螺钉放到板外）
@@ -141,6 +146,9 @@ imu_flat_y_in = imu_h / 2 + imu_side_clear;
 imu_flat_x_out = imu_flat_x_in + imu_wall_t;
 imu_flat_y_out = imu_flat_y_in + imu_wall_t;
 imu_support_x0 = imu_w / 2 - imu_lip;         // 支撑条内侧边（只托左右板边）
+imu_pin_tail_protrude = imu_pin_tail_len - imu_t; // 短针穿板后伸出板底（≈2.0）
+imu_pin_block_top_z = imu_flat_z0 - imu_pin_block_clear; // 定位台顶 z（≈9.9）
+imu_pin_block_x_in = imu_pin_row_x - 1.7;     // 定位台内侧边 x=3.3（孔壁约0.8）
 
 // 一颗螺丝的孔：默认机牙通孔 + 背面六角螺母槽（沿 X 做成 1.6mm 长圆孔，容忍 13.0–13.6 孔距）
 module screw_hole(x, z) {
@@ -225,6 +233,16 @@ module imu_flat_tray() {
         x1 = sx == 1 ? imu_flat_x_out : -imu_support_x0;
         translate([x0, imu_flat_cy - imu_h / 2, base_t - 0.2])
             cube([x1 - x0, imu_h, imu_flat_rail_h + 0.2]);
+    }
+
+    // 排针短针定位/让位台：贴住左右支撑条与前后立壁，顶面 z=9.9（板底下方 1.1）；
+    // 12 个 Ø1.8 盲孔接收伸出板底约 2.0 mm 的短针，兼作 PCB 定位/防转（见 mount_all 减孔）。
+    // 排针长端 6mm + 塑胶朝上，托盘上方开放、无遮挡。
+    for (sx = [-1, 1]) {
+        x0 = sx == 1 ? imu_pin_block_x_in : -imu_support_x0 - 0.2;
+        x1 = sx == 1 ? imu_support_x0 + 0.2 : -imu_pin_block_x_in;
+        translate([x0, imu_flat_cy - imu_flat_y_in - 0.1, base_t - 0.2])
+            cube([x1 - x0, 2 * (imu_flat_y_in + 0.1), imu_pin_block_top_z - (base_t - 0.2)]);
     }
 
     // 前后螺钉凸台：内缘从立壁内面 7.77 才开始，不侵入板边/元件区域；
@@ -340,6 +358,13 @@ difference() {
             translate([0, imu_flat_cy + sy * imu_bar_screw_y, -0.1])
                 cylinder(h = imu_head_cb + 0.1, d = imu_head_d, $fn = 24);
         }
+        // 排针短针定位盲孔：x=±5，6 对 2.54 pitch，Ø1.8 深 3.2；孔底 z=6.7 仍在底板内
+        for (sx = [-1, 1])
+            for (j = [-2.5, -1.5, -0.5, 0.5, 1.5, 2.5])
+                translate([sx * imu_pin_row_x,
+                           imu_flat_cy + j * 2.54,
+                           imu_pin_block_top_z - imu_pin_hole_depth])
+                    cylinder(h = imu_pin_hole_depth + 0.2, d = imu_pin_hole_d, $fn = 24);
     }
 
     // 口沿倒圆：前后口的锐边各倒 R1.4，排线抽插时不会被刃口刮出白痕。
@@ -383,6 +408,12 @@ if (imu_mount == 1)
              "，小压板 ", imu_bar_w, "x", imu_bar_len, "x", imu_bar_t,
              "，2×M2x10 底部装入+顶部螺母槽，螺钉中心 y=±", imu_bar_screw_y,
              "，镜头中心 z=", lens_z, "（上移 ", raise_z, "）"));
+if (imu_mount == 1)
+    echo(str("IMU 排针：长端 ", imu_pin_long_len, "mm 朝上；短端 ", imu_pin_tail_len,
+             "mm，穿板后伸出板底 ", imu_pin_tail_protrude, "mm；定位台顶 z=", imu_pin_block_top_z,
+             "（板底下方 ", imu_pin_block_clear, "），盲孔 Ø", imu_pin_hole_d,
+             " 深 ", imu_pin_hole_depth, "，孔底 z=", imu_pin_block_top_z - imu_pin_hole_depth,
+             "；12 孔兼作 PCB 定位"));
 if (imu_mount == 1 && fpc_down == 0)
     echo("提示：imu_mount=1 配合 fpc_down=1 才是完整新版本（抬高镜头+排线槽+IMU 卡夹）");
 echo(str("PCB 架空 ", standoff_h, " mm，M2 ", screw_mode == 0 ? "自攻×8" : str("机牙×8 + 六角螺母×8（对边 ", nut_af, "，深 ", nut_h, "）"), "，孔距 ", hole_dx, "x", hole_dy));
