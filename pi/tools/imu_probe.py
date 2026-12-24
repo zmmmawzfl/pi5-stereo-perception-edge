@@ -16,7 +16,7 @@ import sys
 import time
 
 from pi.imu.base import ImuError
-from pi.imu.icm45686 import Icm45686, Icm45686Config
+from pi.imu.icm45686 import FIFO_RECORD_SIZE, Icm45686, Icm45686Config
 from pi.imu.synthetic import SyntheticImu
 from shared.config import load_config
 
@@ -69,8 +69,83 @@ def _count_summary(values):
     }
 
 
+class _TimedTransport:
+    """Wrap a register transport to time each SPI read_regs transaction.
+
+    Pi 5 routes SPI through RP1 over PCIe; under Ethernet/NVMe/USB load, a
+    single FIFO-data SPI transaction can grow from microseconds to
+    milliseconds even on PREEMPT_RT.  Probe timing therefore separates
+    per-transaction SPI duration (here) from scheduler wake-up jitter.
+    """
+
+    def __init__(self, inner):
+        self._inner = inner
+        self.reads = []
+
+    def read_regs(self, reg, length):
+        t0 = time.monotonic_ns()
+        try:
+            return self._inner.read_regs(reg, length)
+        finally:
+            self.reads.append((int(reg), int(length), time.monotonic_ns() - t0))
+
+    def write_reg(self, reg, value):
+        return self._inner.write_reg(reg, value)
+
+    def read_bank(self, address):
+        return self._inner.read_bank(address)
+
+    def write_bank(self, address, value):
+        return self._inner.write_bank(address, value)
+
+    def close(self):
+        return self._inner.close()
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+
+def summarize_spi_reads(transactions):
+    """Summarize per-read_regs SPI transactions: (reg, length, duration_ns)."""
+    if not transactions:
+        return None
+    fifo_data = []
+    fifo_count = []
+    other = []
+    for reg, length, duration_ns in transactions:
+        item = (int(length), int(duration_ns))
+        if int(reg) == 0x14:
+            fifo_data.append(item)
+        elif int(reg) == 0x12:
+            fifo_count.append(item)
+        else:
+            other.append(item)
+
+    def block(items, is_data=False):
+        if not items:
+            return None
+        out = {
+            "count": len(items),
+            "duration_ms": _ms_summary([d for _, d in items]),
+        }
+        if is_data:
+            out["records_total"] = sum(length // FIFO_RECORD_SIZE for length, _ in items)
+            out["records_max"] = max(length // FIFO_RECORD_SIZE for length, _ in items)
+        else:
+            out["bytes_max"] = max(length for length, _ in items)
+        return out
+
+    return {
+        "total_reads": len(transactions),
+        "fifo_data": block(fifo_data, is_data=True),
+        "fifo_count": block(fifo_count),
+        "other": block(other),
+    }
+
+
 def summarize_timing(loop_starts_ns, read_durations_ns, batch_sizes,
-                     start_ns, end_ns, samples, period_ns=0, odr_hz=None):
+                     start_ns, end_ns, samples, period_ns=0, odr_hz=None,
+                     spi_reads=None):
     """Summarize probe loop/read/FIFO timing for bring-up and RT A/B tests.
 
     All statistics are computed from already-collected values; the function is
@@ -113,12 +188,16 @@ def summarize_timing(loop_starts_ns, read_durations_ns, batch_sizes,
         raw_deltas = [((b - a) & 0xFFFF) for a, b in zip(raw_ts, raw_ts[1:])]
         timing["sensor_timestamp"] = {
             "samples": len(raw_ts),
+            "samples_total": len(samples),
+            "effective_ratio": round(len(raw_ts) / len(samples), 4) if samples else 0.0,
             "delta_raw_min": int(min(raw_deltas)),
             "delta_raw_p50": int(_percentile(sorted(raw_deltas), 50)),
             "delta_raw_max": int(max(raw_deltas)),
             "zero_delta_count": sum(1 for d in raw_deltas if d == 0),
             "wrap_count": sum(1 for a, b in zip(raw_ts, raw_ts[1:]) if b < a),
         }
+    if spi_reads:
+        timing["spi_reads"] = spi_reads
     return timing
 
 
@@ -165,10 +244,26 @@ def format_timing(timing) -> str:
     if raw:
         lines.append(
             f"  sensor_timestamp: samples={raw['samples']} "
+            f"effective={raw['samples']}/{raw['samples_total']} "
             f"delta_raw p50={raw['delta_raw_p50']} min={raw['delta_raw_min']} "
             f"max={raw['delta_raw_max']} zero={raw['zero_delta_count']} "
             f"wrap={raw['wrap_count']}"
         )
+    spi = timing.get("spi_reads")
+    if spi:
+        lines.append(f"  spi_reads: total={spi['total_reads']} (per read_regs transaction)")
+        for key, label in (("fifo_data", "spi_fifo_data"), ("fifo_count", "spi_fifo_count"),
+                           ("other", "spi_other")):
+            blk = spi.get(key)
+            if not blk:
+                continue
+            if key == "fifo_data":
+                extra = (f" records_max={blk['records_max']} "
+                         f"records_total={blk['records_total']}")
+            else:
+                extra = f" bytes_max={blk['bytes_max']}"
+            lines.append(f"  {label}: count={blk['count']}{extra} "
+                         + fmt(blk["duration_ms"]))
     return "\n".join(lines)
 
 
@@ -189,6 +284,8 @@ def _build(args: argparse.Namespace):
         if int(bus) < 0 or int(cs) < 0:
             raise ValueError("--spi-bus/--spi-cs 不能为负")
         _positive("--speed-hz", speed)
+        max_fifo = (args.max_fifo_records if args.max_fifo_records is not None
+                    else cfg.imu.max_fifo_records)
         return Icm45686.open_spi(
             bus=int(bus),
             cs=int(cs),
@@ -197,7 +294,7 @@ def _build(args: argparse.Namespace):
                 odr_hz=int(odr),
                 accel_range_g=cfg.imu.accel_range_g,
                 gyro_range_dps=cfg.imu.gyro_range_dps,
-                max_fifo_records=cfg.imu.max_fifo_records,
+                max_fifo_records=max_fifo,
             ),
         )
     if backend in ("none", ""):
@@ -213,6 +310,8 @@ def main(argv=None) -> int:
     ap.add_argument("--spi-cs", type=int, default=None)
     ap.add_argument("--speed-hz", type=int, default=None)
     ap.add_argument("--odr-hz", type=int, default=None)
+    ap.add_argument("--max-fifo-records", type=int, default=None,
+                    help="单次 FIFO_DATA SPI 事务的最大记录数（1..128；默认取配置 64）")
     ap.add_argument("--seconds", type=float, default=2.0)
     ap.add_argument("--max-samples", type=int, default=200_000,
                     help="样本数安全上限，避免长时间/高频采集内存无限增长")
@@ -235,6 +334,8 @@ def main(argv=None) -> int:
             raise ValueError("--spi-cs 不能为负")
         if args.speed_hz is not None:
             _positive("--speed-hz", args.speed_hz)
+        if args.max_fifo_records is not None and not (1 <= args.max_fifo_records <= 128):
+            raise ValueError("--max-fifo-records 必须在 1..128 内")
         if (not math.isfinite(float(args.period_ms))
                 or args.period_ms < 0 or args.period_ms > 1000):
             raise ValueError("--period-ms 必须在 0..1000 内（0=不定周期）")
@@ -250,9 +351,13 @@ def main(argv=None) -> int:
     batch_sizes = []
     start_ns = 0
     end_ns = 0
+    timed_transport = None
     try:
         imu = _build(args)
         imu.start()
+        if args.stats and hasattr(imu, "transport"):
+            timed_transport = _TimedTransport(imu.transport)
+            imu.transport = timed_transport
         period_ns = int(round(args.period_ms * 1e6)) if args.period_ms > 0 else 0
         start_ns = time.monotonic_ns()
         end_ns = start_ns
@@ -300,11 +405,13 @@ def main(argv=None) -> int:
             fifo_stats[key] = getattr(imu, key)
     timing = None
     if args.stats:
+        spi_summary = summarize_spi_reads(timed_transport.reads) if timed_transport is not None else None
         timing = summarize_timing(
             loop_starts_ns, read_durations_ns, batch_sizes,
             start_ns, end_ns, samples,
             period_ns=(int(round(args.period_ms * 1e6)) if args.period_ms > 0 else 0),
             odr_hz=info.odr_hz,
+            spi_reads=spi_summary,
         )
     summary = {
         "info": info.to_dict(),

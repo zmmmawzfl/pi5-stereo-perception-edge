@@ -148,7 +148,7 @@ Host 先起订阅端，再起 Edge；PUB/SUB 不保留历史。默认帧端口 5
 - [装配体检](docs/rig_check.md)
 - [联调运行手册](docs/runbook.md)
 - [IMU 接口（ICM-45686）](docs/imu.md)
-- [IMU 接线、采样时序与实时内核方案](docs/imu_timing.md)
+- [IMU 接线、采样时序与 SPI 事务/RT 方案](docs/imu_timing.md)
 - [Host 文档](https://github.com/zmmmawzfl/pi5-stereo-perception-host)
 - [支架与硬件](hardware/README.md)
 - [v6 平放 IMU 托盘与打印说明](hardware/v6_imu_bar/README.md)

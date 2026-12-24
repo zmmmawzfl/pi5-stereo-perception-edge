@@ -85,17 +85,18 @@ cd raspberry-pi   # 或你的仓库 clone 目录
 ±32 g / ±4000 dps、3200 Hz FIFO，读 16 字节记录并打印最后一条加速度/角速度。
 如果报 `WHO_AM_I` 不对，先查 CS、SPI 模式、3.3 V 和地线，不要继续改量程。
 
-做时序/抖动评估（判断是否需要 PREEMPT_RT）：
+做时序/抖动与 SPI 事务评估（判断是否需要处理总线竞争/RT）：
 
 ```bash
 # 离线自检
 .venv/bin/python -m pi.tools.imu_probe --backend synthetic --seconds 2 --period-ms 5 --stats
-# 真实模块：空载/负载各跑一次，比较 timing 字段
+# 真实模块：空载/重载各跑一次，比较 timing 字段；--max-fifo-records 可测 16/32/64/128
 .venv/bin/python -m pi.tools.imu_probe --backend icm45686 \
-  --spi-bus 0 --spi-cs 0 --speed-hz 8000000 --seconds 10 --period-ms 5 --stats --json
+  --spi-bus 0 --spi-cs 0 --speed-hz 8000000 --seconds 30 --period-ms 5 \
+  --max-fifo-records 64 --stats --json
 ```
 
-输出 `timing` 里的 `loop_interval_ms / sleep_jitter_ms / read_duration_ms / batch_size / sensor_timestamp`；完整方法、FIFO 预算和 RT 内核建议见 [imu_timing.md](imu_timing.md)。
+输出 `timing` 里的 `loop_interval_ms / sleep_jitter_ms / read_duration_ms / spi_reads / batch_size / sensor_timestamp` 和 `fifo` 的溢出/backlog；重点看 `fifo_data` SPI 事务耗时 p99/max 与 `effective_ratio`。完整方法、FIFO 预算、Pi 5 RP1/PCIe 风险与 RT 决策路径（官方已有预编译 RT，但 Pi 5 无 `bcm2712_rt_defconfig`，RT 不解决 SPI 事务尾部）见 [imu_timing.md](imu_timing.md)。
 
 ## 配置
 
@@ -124,7 +125,7 @@ imu:
 - 没有把 IMU 样本发布到 ROS，也没有和图像做时间对齐；当前 `timestamp_ns` 以
   `CLOCK_BOOTTIME` 主机时间（与相机 `SensorTimestamp` 同域）从读完成时刻按 ODR
   锚定，**不是曝光时刻**；FIFO 原始时间戳只存 `sensor_timestamp`，尚未换算成 ns。
-  详见 [imu_timing.md](imu_timing.md)（含“先不刷 RT 内核”的结论与实测方法）。
+  详见 [imu_timing.md](imu_timing.md)（含 FIFO/SPI 事务实测方法与“先测再决定是否 RT”的决策路径）。
 - 没有陀螺零偏、轴对齐、温漂、安装旋转标定；这些要等模块固定到 v6 托盘/底盘后再做。模块丝印的 X/Y/Z 轴方向需按实物记录，不要假定与机体系一致。
 - 没有 VIO/IMU 融合；OpenVINS/VINS-Fusion 需要连续图像、IMU 和相机-IMU 外参。
 - ICM-45686 的寄存器序列参考公开 ArduPilot 驱动，**尚未在本项目硬件上验证**；

@@ -1,42 +1,48 @@
 # IMU 接线、采样时序与实时内核方案（ICM-45686 → Pi 5 GPIO, SPI0）
 
-> 状态：**设计稿 + 离线工具**，硬件尚未接线验证。接线图见
-> [hardware/v6_imu_bar/imu_pi5_wiring.png](../hardware/v6_imu_bar/imu_pi5_wiring.png)，
+> 状态：**设计稿 + 离线工具**，硬件尚未接线验证；当前系统未刷 RT 内核。
+> 接线图见 [hardware/v6_imu_bar/imu_pi5_wiring.png](../hardware/v6_imu_bar/imu_pi5_wiring.png)，
 > 引脚/接线说明见 [imu.md](imu.md)，v6 机械安装见
 > [hardware/v6_imu_bar/README.md](../hardware/v6_imu_bar/README.md)。
 
-## 1. 结论先行：先别刷 RT 内核
+## 1. 结论先行：先测 FIFO 与 SPI 事务，再决定要不要 RT
 
 **建议先用当前 stock 内核（当前 `6.18.65+rpt-rpi-v8`，`CONFIG_PREEMPT=y`，不是
-`PREEMPT_RT`）完成接线、探针和负载下抖动测量；不要一开始就编译/刷 RT 内核。**
-理由：
+`PREEMPT_RT`）完成接线、探针和带载测量；不要一开始就刷 RT 内核。** 但需要更新
+两个认知（2026-12 核对）：
 
-1. **FIFO 缓冲把“读取抖动”和“采样时刻”分开**：ICM-45686 有 2 KB FIFO = 128 条
-   16 B 记录，3200 Hz 下可缓冲 **40 ms**（6400 Hz 下 20 ms）。只要轮询间隔远小于
-   40 ms（建议 5–10 ms），调度/读取抖动不会丢样本；真正决定采样时刻的是传感器
-   FIFO 时间戳，而不是 Linux 什么时候被唤醒。
-2. **当前最大的时间误差不在 IMU 读线程**：相机没有硬件触发，左右目靠
-   `SensorTimestamp` 最近配对、默认 `max_skew_ms=10`；相机曝光/读出、ISP、JPEG、
-   网络和 Host 解码才是同步/延迟的主要来源。RT 内核不会修正这些。
-3. **直连 GPIO SPI 走 `spidev` 用户态 + 内核 SPI 驱动**：RT 能改善调度最坏延迟，
-   但不能让 RP1/SPI 总线、Python/OpenCV/picamera2 或网络变成硬实时；它也不提供
-   硬件时间戳。首版 VIO 需要的是**稳定 30 fps + 可验证的相机-IMU 时间戳**，不是
-   硬实时控制环。
-4. **改内核有成本/风险**：Linux 6.12 起 PREEMPT_RT 已并入主线，但 Pi 官方默认镜像
-   仍不是 RT；要在 Pi 5 上得到 `PREEMPT_RT` 需要自己编译/使用社区 `-rt` 内核
-   （Pi 上编译通常要数小时），还要回归测试 30 fps 相机、ISP、ZMQ、网络、温度和
-   SPI 驱动。建议放到**备用 SD 卡**上做 A/B，不要先动现用系统。
+1. **Pi 5 上 RT 已不是“必须自己打补丁/编译”的问题**：Linux 6.12 起 PREEMPT_RT 已在
+   主线；树莓派已有预编译 RT 内核包，例如 `rpi-update` 的 `next` 分支已有
+   `6.18.15-v8-rt+`，官方 Debian beta 仓库也有 `linux-image-6.18.60+rpt-rpi-v8-rt`
+   等包。切换成本主要是 A/B 验证与稳定性风险，不是编译时间。
+   但 **Pi 4 有官方 `bcm2711_rt_defconfig`，Pi 5 目前没有 `bcm2712_rt_defconfig`**；
+   社区/CI 的 Pi 5 RT 配置通常从 `bcm2712_defconfig` 派生，因此 Pi 5 的 RT 不是
+   树莓派“一级 RT 目标”，RP1 外设相关的 RT 问题优先级和成熟度可能不如 Pi 4。
+2. **RT 不解决 SPI 事务本身的耗时**：Pi 5 的 SPI 外设挂在 **RP1** 上，经 **PCIe**
+   与主 SoC 相连，不是 CM4 那种直连外设。有实测（Pi 5 + PREEMPT_RT + SPI/DMAC
+   中断线程优先级 70）显示，在 `stress-ng --cpu 3` + I2C + `iperf3` 重负载下，
+   **2 KB SPI 事务有时会拉长到 1.5–2 ms**，作者归因于以太网流量经 PCIe 与 SPI 的
+   DMA 通道竞争。3200 Hz 的采样周期只有 312.5 µs——一次 2 ms 的 SPI 事务已经超过
+   6 个采样周期，这跟调度器是不是 RT 没有直接关系。
 
-**什么时候再考虑 RT**：上板后按第 4 节实测，在相机 30 fps + 解码/预览/网络负载下，
-如果 `sleep_jitter_ms`/`loop_interval_ms` 的 p99/p99.9 出现持续数毫秒以上尖峰、
-出现 `over_1.5x/2x` 或 FIFO backlog/overflow，并且这些尖峰确实影响样本连续性或
-相机-IMU 对齐，再 A/B 试 RT 内核；否则优先用线程优先级/绑核/读取周期/INT1 中断
-解决，收益更直接。
+所以真正该先测的是两件事：**FIFO 是否溢出/时间戳是否有效**，以及**SPI 事务耗时
+分布（p99/max）**；调度抖动只是其中一部分。FIFO 缓冲仍是“先不刷 RT”的核心依据：
+2 KB FIFO = 128 帧 × 16 B，3200 Hz 下可缓冲 **40 ms**（6400 Hz 下 20 ms）；只要读取
+间隔/SPI 事务最坏值远小于 40 ms，批读设计就能吸收 1–2 ms 的事务抖动而不丢样本
+（采样时刻由传感器 FIFO 时间戳定义）。但这不意味着可以忽略总线竞争：如果事务
+尾部接近 40 ms、FIFO overflow，或需要低延迟控制/逐样本硬实时，就必须处理它。
+
+**决策顺序（详见第 5 节）**：
+1. stock 内核带载测量 FIFO overflow / 有效时间戳数 / SPI 事务耗时分布；
+2. FIFO 零溢出且时间戳全有效 → RT 的边际收益主要是调度尾部指标，可暂缓；
+3. 出现 overflow 或 SPI max 接近 40 ms → 先查以太网/NVMe/USB 与 SPI 共享
+   RP1→SoC PCIe 通道，尝试 SPI DMA + DMA 中断线程优先级、把读取拆成更小事务；
+4. 只有确认剩余抖动来自调度唤醒而不是总线竞争，再切官方预编译 RT 内核。
 
 ## 2. 数据路径与时钟域
 
 ```
-ICM-45686 --SPI0(mode0, /dev/spidev0.0)--> Pi 5 RP1 --> spidev(userspace)
+ICM-45686 --SPI0(mode0, /dev/spidev0.0)--> Pi 5 RP1 --(PCIe)--> spidev(userspace)
    --> 采样线程每 5–10 ms read(): FIFO_COUNT -> FIFO_DATA(16B*n) -> 解析
    --> ImuSample(timestamp_ns, sensor_timestamp, seq, accel, gyro, temp)
 相机：picamera2 -> SensorTimestamp(CLOCK_BOOTTIME) -> 按时间戳配对/发布
@@ -44,7 +50,7 @@ ICM-45686 --SPI0(mode0, /dev/spidev0.0)--> Pi 5 RP1 --> spidev(userspace)
 
 - **相机时钟域**：Edge 的 `pi/capture/picamera2_backend.py` 用
   `CLOCK_BOOTTIME` 读取/比较 `SensorTimestamp`（无该时钟的环境退回 monotonic）。
-- **IMU 主机时钟域（本次已对齐）**：`pi/imu/base.py:host_clock_ns()` 默认用
+- **IMU 主机时钟域（已对齐）**：`pi/imu/base.py:host_clock_ns()` 默认用
   `CLOCK_BOOTTIME`，无该时钟时退回 `monotonic_ns`；`Icm45686` 与 `SyntheticImu`
   默认使用它。`CLOCK_BOOTTIME` 和 `CLOCK_MONOTONIC` 步进速率相同，只差系统挂起
   时间；统一到同一域后，相机与 IMU 的主机时间戳不再有常量偏移。
@@ -52,86 +58,143 @@ ICM-45686 --SPI0(mode0, /dev/spidev0.0)--> Pi 5 RP1 --> spidev(userspace)
   `_parse()` 把一批样本按 ODR 周期从读完成时刻 `now` 向前锚定，并把 FIFO 里的
   原始 16 位时间戳存到 `sensor_timestamp`；**还没有**把原始时间戳换算成 ns
   （时钟刻度/回绕待 datasheet + 上板实测确认）。上板先看探针输出里的
-  `sensor_timestamp: delta_raw ...`（是否稳定、是否每样本递增、wrap 是否合理），
-  确认后再做“由 FIFO 时间戳重建采样时刻 + host 时钟对齐”的第二版解析。
+  `sensor_timestamp: delta_raw ...` 与 `effective=有效/总数`（是否每样本递增、
+  wrap 是否合理、是否全有效），确认后再做“由 FIFO 时间戳重建采样时刻 + host 时钟
+  对齐”的第二版解析。
 - **验证**：静止/敲击/转动模块，记录 `sensor_timestamp` 增量和 `timestamp_ns`；
   与相机 `SensorTimestamp` 做偏移/漂移统计（同一 clock 域，偏移应近似常量）。
   当前没有 VIO，也不声称硬件同步。
 
-## 3. FIFO 读取周期与线程设计
+## 3. FIFO 读取周期、事务粒度与线程设计
 
 | 项 | 值 / 建议 |
 |---|---|
 | 记录格式 | 16 B：header(1) + accel(6) + gyro(6) + temp(1) + timestamp(2) |
 | FIFO 容量 | 2 KB = 128 条；3200 Hz 约 40 ms，6400 Hz 约 20 ms |
-| `max_fifo_records` | 当前 64（3200 Hz 下 20 ms）；单次 read 会循环排空 |
+| `max_fifo_records` | 默认 64（3200 Hz 下 20 ms 数据 / 1 KB SPI 事务）；单次 read 会循环排空 |
+| 事务粒度实验 | `--max-fifo-records` 可设 1..128：16/32/64/128 对应 256 B/512 B/1 KB/2 KB FIFO_DATA 事务；分别测耗时分布与溢出 |
 | 轮询周期 | 正常 5–10 ms（每周期约 16–32 条 @3200 Hz）；抖动测量用 2–10 ms |
 | 溢出判定 | 读前 FIFO_COUNT ≥128 → `overflow_events`；>64 → `backlog_events` |
 | 线程（后续服务） | 独立 IMU 线程；`SCHED_FIFO` 高优先级 + 固定到一个核（如 core 3）；避免与相机采集/预览/解码抢同一核 |
+| 总线/DMA（上板后评估） | 若 SPI 耗时尾部大：先减少同 RP1→PCIe 的以太网/NVMe/USB 流量；再试 SPI DMA 并把 DMA/SPI 中断线程提优先级；拆小事务（降低 `max_fifo_records`） |
 | INT1（可选） | 接 Pin22/GPIO25 后可用 FIFO 水位中断；当前探针轮询 FIFO，INT1 不接也可跑 |
 
-**注意**：当前 `imu_probe` 默认（`--period-ms 0`）是“有空就读”的不定周期循环，
-只适合快速探针；做抖动评估要显式 `--period-ms 2` 或 `5`，让循环按固定节奏睡眠，
-才能看出调度抖动。
+**注意**：
+- `imu_probe` 默认（`--period-ms 0`）是“有空就读”的不定周期循环，只适合快速
+  探针；做抖动评估要显式 `--period-ms 2` 或 `5`，让循环按固定节奏睡眠。
+- 大事务（2 KB）在重载下更容易被 PCIe/DMA 竞争拉长；小事务单次耗时尾部可能更小，
+  但会增加事务次数/CPU 开销。用探针的 `spi_reads` 对比，不要凭直觉选。
+- 2 KB 事务拉长到 1.5–2 ms 在“批读 + 40 ms FIFO”下不一定丢样本，但会直接增加
+  该批数据的处理/发布延迟；如未来做低延迟控制环或逐样本中断，这一尾部是关键指标。
 
-## 4. 实测方法：用 `imu_probe --stats`
+## 4. 实测方法：用 `imu_probe --stats` 测 FIFO + SPI 事务 + 调度
 
-先完成 [imu.md](imu.md) 的接线/SPI 启用/WHO_AM_I 检查，再测：
+先完成 [imu.md](imu.md) 的接线/SPI 启用/WHO_AM_I 检查，再测。`--stats` 现在除了
+调度/读取/FIFO 统计，还会给每个 `read_regs` SPI 事务计时，并分别汇总
+`fifo_data`（REG 0x14，含记录数/字节数）与 `fifo_count`（REG 0x12）。
 
 ```bash
 # 离线自检（不需要硬件，验证工具和输出字段）
 .venv/bin/python -m pi.tools.imu_probe --backend synthetic \
   --seconds 2 --period-ms 5 --stats
 
-# 真实模块：先 4 MHz 确认 WHO_AM_I/FIFO，再 8 MHz
+# 真实模块空闲：先 4 MHz 确认 WHO_AM_I/FIFO，再 8 MHz
 .venv/bin/python -m pi.tools.imu_probe --backend icm45686 \
-  --spi-bus 0 --spi-cs 0 --speed-hz 4000000 --seconds 5 \
-  --period-ms 5 --stats --json > /tmp/imu_timing_idle.json
+  --spi-bus 0 --spi-cs 0 --speed-hz 8000000 --seconds 30 \
+  --period-ms 5 --max-fifo-records 64 --stats --json > /tmp/imu_idle.json
 
-# 加负载：Pi 推流 30 fps + Mac 在线 pipeline / 预览 / 终端负载，再跑同一命令
+# 带载：stress-ng + 网络流量（ZMQ 30fps 推流 / iperf3 / scp 大文件）同时跑
+stress-ng --cpu 3 --io 2 --vm 1 --timeout 30m &
+iperf3 -c <Mac-IP> -t 1800 >/tmp/iperf.log 2>&1 &
 .venv/bin/python -m pi.tools.imu_probe --backend icm45686 \
-  --spi-bus 0 --spi-cs 0 --speed-hz 8000000 --seconds 10 \
-  --period-ms 5 --stats --json > /tmp/imu_timing_loaded.json
+  --spi-bus 0 --spi-cs 0 --speed-hz 8000000 --seconds 600 \
+  --period-ms 5 --max-fifo-records 64 --stats --json > /tmp/imu_loaded_64.json
+
+# 事务粒度对比：16 / 32 / 64 / 128，至少各跑空闲 + 重载，关注 fifo_data p99/max 与 overflow
 ```
 
-输出字段（`timing`）：`loop_interval_ms`（循环开始间隔）、`sleep_jitter_ms`
-（相对 `--period-ms` 的偏差、`over_1.5x/2x_period`）、`read_duration_ms`
-（一次 read 排空 FIFO 的耗时）、`batch_size`、`effective_rate_hz`、
-`sample_timestamp`（主机时间戳跨度/最大间隔/超 1.5×ODR 的空隙）、
-`sensor_timestamp`（原始时间戳增量 min/p50/max、0 增量、回绕次数；仅硬件有）。
-同时看 `fifo` 的 `overflow_events/backlog_events/max_fifo_count/header_errors`。
+输出字段（`timing`）：
+- `loop_interval_ms` / `sleep_jitter_ms`（按 `--period-ms` 的偏差、
+  `over_1.5x/2x_period`）：调度唤醒尾部；
+- `read_duration_ms`：一次 `read()` 排空 FIFO（可能含多个 SPI 事务）的总耗时；
+- `spi_reads`：**每个 SPI read_regs 事务**的耗时分布；
+  `fifo_data` 给 count / records_total / records_max / duration_ms；
+  `fifo_count`、`other` 分别汇总；这是看 RP1/PCIe 竞争尾部的主字段；
+- `batch_size` / `effective_rate_hz`；
+- `sample_timestamp`（主机时间戳跨度/最大间隔/超 1.5×ODR 的空隙）；
+- `sensor_timestamp`：`samples/samples_total/effective_ratio`、原始增量
+  min/p50/max、0 增量、回绕次数（仅硬件有）；
+- `fifo`：`overflow_events/backlog_events/max_fifo_count/header_errors/
+  short_reads/truncated_reads`。
 
 **建议验收线（首版，软目标）**：
-
-- 空载/负载下 **没有** `overflow_events`、`backlog_events`、`header_errors`；
-- 负载下 `sleep_jitter_ms` p99 不持续超过约 2–5 ms、`over_2x_period` 为 0 或极少；
-- `sensor_timestamp` 原始增量稳定（先记录实际增量值，确认时钟刻度和 wrap）；
+- 空载/负载下 **0 次** `fifo.overflow_events`、**0 次** `header_errors`；
+  如出现 `backlog_events` 要看是否只是瞬时接近 64 条；
+- `sensor_timestamp.effective_ratio == 1.0`（所有样本带有效原始时间戳），
+  原始增量稳定可解释；
+- `spi_reads.fifo_data.duration_ms` 的 p99/max 记录在案：首版要求 max 明显小于
+  40 ms（3200 Hz FIFO 窗口）；重载下即使出现 1–2 ms 尾部也先记录并评估是否影响
+  相机-IMU 对齐/延迟，不直接等同于丢样本；
 - 相机 30 fps 仍稳定、无丢帧/明显降频；温控不降频（`vcgencmd get_throttled` 为 0）。
 
-若不满足：先做线程绑核/优先级、缩短读取周期、减少同核负载、接 INT1、检查 SPI
-速率/线长；仍不满足再 A/B 试 PREEMPT_RT。
+**不满足时先做什么**：
+1. 若 overflow / 接近 40 ms：先排查以太网/NVMe/USB 是否与 SPI 共享 RP1→PCIe；
+   停掉/分流大流量，再试 SPI DMA + DMA/SPI 中断线程优先级、拆小事务、缩短轮询
+   周期/绑核；这些在 stock 内核下也可能显著改善；
+2. 若 SPI max 远小于 40 ms 且 FIFO 零溢出，只是 `sleep_jitter_ms` 尾部不好看：
+   RT 的收益主要是统计尾部，先按需决定是否 A/B，不必为了指标刷内核；
+3. 若上述手段后仍有明显调度唤醒抖动且影响对齐/控制：再进入第 5 节 RT A/B。
 
-## 5. PREEMPT_RT 方案（如果确实要试）
+## 5. PREEMPT_RT：现状、边界与决策路径
 
-当前系统：`Linux 6.18.65+rpt-rpi-v8`，`CONFIG_PREEMPT=y`（完整抢占，但非 RT）。
-Linux 6.12 起 PREEMPT_RT 已进主线；树莓派官方镜像默认仍非 RT，社区有 Pi 5 的 RT
-编译记录（如 [Raspberry5-RT](https://github.com/pbosetti/Raspberry5-RT)、
-[RT-Kernel](https://github.com/by/RT-Kernel)）。真要做时：
+**现状（2026-12 核对）**：
+- 当前系统：`Linux 6.18.65+rpt-rpi-v8`，`CONFIG_PREEMPT=y`（完整抢占，非 RT）。
+- Linux 6.12 起 PREEMPT_RT 已进主线；树莓派已提供预编译 RT 内核包：
+  `rpi-update` 的 `next` 分支已有 `6.18.15-v8-rt+`，官方 Debian beta 仓库有
+  `linux-image-6.18.60+rpt-rpi-v8-rt` 等（具体版本/包名以当时仓库为准）。
+- **Pi 4 有官方 `bcm2711_rt_defconfig`；Pi 5 没有 `bcm2712_rt_defconfig`**，Pi 5
+  的 RT 内核通常从 `bcm2712_defconfig` 派生（社区/CI），不是树莓派一级 RT 目标；
+  RP1 相关的 RT 问题可能需要自行跟踪。
 
-1. **备用 SD 卡/备份**：保留现用 stock 内核可启动；不要覆盖唯一系统。
-2. **构建**：按 Raspberry Pi 官方内核构建流程，选与当前 Pi OS 匹配的 6.12+/6.18+
-   分支，在配置里启用 `CONFIG_PREEMPT_RT=y`（RT 与 `PREEMPT` 是互斥的抢占模型），
-   编 `Image`/modules/dtbs 并安装；Pi 上编译可能数小时，建议交叉编译。
-   具体分支/包名以当前 Raspberry Pi OS 文档为准，不照搬旧教程。
-3. **核验**：`uname -v` 或 `grep PREEMPT_RT /boot/config-$(uname -r)` 确认为 RT；
-   `cyclictest` 看空载/带载最坏延迟。
-4. **回归**：30 fps 双 IMU219 采集、ISP、pair skew、ZMQ 推流、预览/ROS、温度/风扇；
-   再跑同一套 `imu_probe --stats` 与相机-IMU 对齐统计，和 stock 内核对比。
-5. **采用标准**：只有 RT 在**实际负载**下把 p99/p99.9 抖动/丢样/对齐误差明显降低，
-   且 30 fps 与系统稳定性不退化，才把它写进部署说明；否则保留 stock 内核。
+**RT 能改善**：调度唤醒/最坏情况延迟。社区在 Pi 5 上的数据：PREEMPT_RT 下
+`cyclictest` 带载典型约 50–80 µs，`timerlat` 线程延迟约 60 µs；相比非 RT 内核
+极端负载下可能出现的毫秒级调度延迟，尾部确实收窄。
 
-**不要指望 RT 解决的事**：相机曝光/读出没有硬件触发、10 ms 左右配对门限、Python
-采集服务/预览/解码的调度、SPI/RP1 总线、FIFO 时间戳刻度、网络延迟、Host 侧负载。
+**RT 不一定改善**：**SPI 事务持续时间**。Pi 5 的 SPI 经 RP1/PCIe；有实测在
+PREEMPT_RT + SPI/DMAC 中断线程优先级 70 + `stress-ng --cpu 3` + I2C + `iperf3`
+下，2 KB SPI 事务有时拉长到 **1.5–2 ms**（作者归因于以太网经 PCIe 与 SPI 的 DMA
+通道竞争）。所以：
+- 3200 Hz 采样周期 312.5 µs；2 ms 事务已超过多个采样周期，靠调度器无法消除；
+- 在“FIFO 批读（5–10 ms 周期）+ 40 ms 缓冲”架构下，1–2 ms 事务通常只是推迟该批
+  处理，只要不累计到 40 ms/不 overflow、时间戳仍有效，样本不丢；但它限制了逐样本
+  硬实时/低延迟控制，并会抬高这批数据的端到端延迟；
+- 不要用 RT 去掩盖总线竞争：先做 DMA/中断优先级/拆事务/分流 PCIe 流量。
+
+**决策路径**：
+1. **stock 内核带载测量**（不是先跑 cyclictest 就下结论）：
+   - FIFO 溢出次数/有效时间戳比例：`stress-ng --cpu 3` + 网络流量下连续跑几十分钟；
+   - SPI 事务耗时分布：记录每次 128 帧（或所设批量）的 `spi_reads.fifo_data`
+     p99/max，看是否接近 40 ms/读取周期。
+2. **FIFO 零溢出 + 时间戳全部有效**：RT 主要让调度尾部统计更好看，对姿态/振动
+   数据实际质量影响可能可忽略；把 RT 留作“未来需要更低延迟控制回路”的选项。
+3. **FIFO 溢出或 SPI max 接近 40 ms**：先不要归因调度器；查以太网/NVMe/USB 与 SPI
+   共享 RP1→SoC PCIe 通道；尝试 SPI DMA + DMA 中断线程优先级、拆小批量、减少
+   PCIe 竞争流量；这些在非 RT 内核下也可能显著改善。
+4. **上述都做过、剩余抖动确实来自调度唤醒而非总线竞争**：再 A/B 官方预编译 RT：
+   - 备份/备用 SD 卡，保留 stock 内核可启动；
+   - 按官方/社区核对的方式切换（如 `rpi-update` 的 RT 包、`WANT_RT=1 sudo rpi-update`
+     或 Debian beta 仓库安装；版本/命令以当时官方说明为准）；
+   - 核验：`uname -v`、`grep PREEMPT_RT /boot/config-$(uname -r)`；`cyclictest`
+     看空载/带载；
+   - 回归：30 fps 双 IMX219 采集、ISP、pair skew、ZMQ 推流、预览/ROS、温度/风扇；
+     再跑同一套 `imu_probe --stats`（重点 `spi_reads`、FIFO、有效时间戳）与
+     相机-IMU 对齐统计；接受 Pi 5 RT 非一级目标、RP1 问题需自行跟踪。
+   - 采用标准：只有 RT 在实际负载下把丢样/对齐误差/所需延迟明显降低，且 30 fps
+     与系统稳定性不退化，才写进部署说明；否则保留 stock 内核。
+
+**不要指望 RT 解决的事**：相机无硬件触发、10 ms 配对门限、Python 采集/预览/解码的
+调度、**RP1/PCIe/DMA 总线竞争导致的 SPI 事务尾部**、FIFO 时间戳刻度、网络延迟、
+Host 侧负载。
 
 ## 6. 上板顺序与待办
 
@@ -139,9 +202,27 @@ Linux 6.12 起 PREEMPT_RT 已进主线；树莓派官方镜像默认仍非 RT，
    核对 Pin1/3V3/GND、3V3 不接 5V、无短路；启用 SPI0（`dtparam=spi=on`）。
 2. `imu_probe --backend icm45686 --spi-bus 0 --spi-cs 0 --speed-hz 4000000 --seconds 2`：
    WHO_AM_I=0xE9、FIFO 头/FIFO 计数、无 short read；再试 8 MHz / 24 MHz。
-3. 静态 1 g、轴方向（丝印 X/Y/Z 与机体系）、温度；记录 `sensor_timestamp` 增量。
-4. 空载/负载 `--stats --period-ms 5` 对比，决定是否需要绑核/INT1/RT。
-5. 相机-IMU 时间偏移/漂移测量，再设计 VIO/时间对齐；当前**没有** VIO/外参/标定。
+3. 静态 1 g、轴方向（丝印 X/Y/Z 与机体系）、温度；记录 `sensor_timestamp` 增量与
+   `effective_ratio`。
+4. 空闲/重载 `--stats --period-ms 5` 对比：重点看 `fifo.overflow_events`、
+   `spi_reads.fifo_data.duration_ms` p99/max、`sensor_timestamp.effective_ratio`；
+   用 `--max-fifo-records` 做 16/32/64/128 粒度对比；必要时再评估 DMA/中断优先级。
+5. 根据第 5 节决策路径决定是否 A/B RT；相机-IMU 时间偏移/漂移测量后再设计 VIO/
+   时间对齐；当前**没有** VIO/外参/标定。
 
 尚未做：FIFO 原始时间戳换算 ns 并重建采样时刻、服务内独立 IMU 线程、INT1 中断、
-相机-IMU 在线对齐、Kalibr/OpenVINS、PREEMPT_RT 编译/实测。
+SPI DMA/中断线程优先级实测、相机-IMU 在线对齐、Kalibr/OpenVINS、RT 内核 A/B。
+
+## 7. 参考（外部资料，2026-12 核对）
+
+- Raspberry Pi 论坛：*Applying PREEMPT_RT in 2026?*（`rpi-update` next 分支
+  `6.18.15-v8-rt+`）：
+  <https://forums.raspberrypi.com/viewtopic.php?p=2366177>
+- Raspberry Pi 论坛：*Pi 5 SPI transaction latency under PREEMPT_RT and heavy loads*
+  （`stress-ng` + I2C + `iperf3`，2 KB SPI 事务 1.5–2 ms，PCIe/DMA 竞争）：
+  <https://forums.raspberrypi.com/viewtopic.php?p=2208171>
+- `stratuMAK/linux-rt`：Pi 4/5 PREEMPT_RT 构建说明；提到 Pi 4 有
+  `bcm2711_rt_defconfig`、Pi 5 无 `bcm2712_rt_defconfig`（由
+  `bcm2712_defconfig` 派生）：<https://github.com/stratuMAK/linux-rt>
+- `pbosetti/Raspberry5-RT`：Pi 5 RT 编译记录（旧路径，仅作参考）：
+  <https://github.com/pbosetti/Raspberry5-RT>
