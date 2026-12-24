@@ -27,6 +27,151 @@ def _positive(name: str, value: float) -> float:
     return float(value)
 
 
+def _percentile(sorted_values, q: float) -> float:
+    """Nearest-rank percentile for an already sorted non-empty list."""
+    if q <= 0:
+        return float(sorted_values[0])
+    if q >= 100:
+        return float(sorted_values[-1])
+    idx = int(math.ceil(q / 100.0 * len(sorted_values))) - 1
+    idx = min(max(idx, 0), len(sorted_values) - 1)
+    return float(sorted_values[idx])
+
+
+def _ms_summary(values_ns):
+    """Summarize a list of nanosecond durations/intervals in milliseconds."""
+    if not values_ns:
+        return None
+    v = sorted(float(x) for x in values_ns)
+
+    def ms(x: float) -> float:
+        val = round(x / 1e6, 3)
+        return 0.0 if val == 0 else val
+
+    return {
+        "min": ms(_percentile(v, 0)),
+        "p50": ms(_percentile(v, 50)),
+        "p95": ms(_percentile(v, 95)),
+        "p99": ms(_percentile(v, 99)),
+        "p99_9": ms(_percentile(v, 99.9)),
+        "max": ms(v[-1]),
+    }
+
+
+def _count_summary(values):
+    if not values:
+        return None
+    v = sorted(int(x) for x in values)
+    return {
+        "p50": int(_percentile(v, 50)),
+        "p95": int(_percentile(v, 95)),
+        "max": int(v[-1]),
+    }
+
+
+def summarize_timing(loop_starts_ns, read_durations_ns, batch_sizes,
+                     start_ns, end_ns, samples, period_ns=0, odr_hz=None):
+    """Summarize probe loop/read/FIFO timing for bring-up and RT A/B tests.
+
+    All statistics are computed from already-collected values; the function is
+    pure so jitter output can be tested without a real IMU.
+    """
+    elapsed_ns = max(1, int(end_ns) - int(start_ns))
+    elapsed_s = elapsed_ns / 1e9
+    intervals_ns = [b - a for a, b in zip(loop_starts_ns, loop_starts_ns[1:])]
+    timing = {
+        "loops": len(loop_starts_ns),
+        "samples": len(samples),
+        "elapsed_s": round(elapsed_s, 4),
+        "effective_rate_hz": round(len(samples) / elapsed_s, 2),
+        "period_ms": round(period_ns / 1e6, 3) if period_ns else None,
+        "loop_interval_ms": _ms_summary(intervals_ns),
+        "read_duration_ms": _ms_summary(read_durations_ns),
+        "batch_size": _count_summary(batch_sizes),
+    }
+    if intervals_ns and period_ns:
+        jitter_ns = [x - period_ns for x in intervals_ns]
+        jitter = _ms_summary(jitter_ns) or {}
+        jitter["over_1_5x_period"] = sum(1 for x in intervals_ns if x > 1.5 * period_ns)
+        jitter["over_2x_period"] = sum(1 for x in intervals_ns if x > 2 * period_ns)
+        timing["sleep_jitter_ms"] = jitter
+    host_ts = [int(s.timestamp_ns) for s in samples]
+    if len(host_ts) >= 2:
+        deltas = [b - a for a, b in zip(host_ts, host_ts[1:])]
+        sample_ts = {
+            "host_span_ms": round((host_ts[-1] - host_ts[0]) / 1e6, 3),
+            "max_gap_ms": round(max(deltas) / 1e6, 3),
+        }
+        if odr_hz:
+            nominal_ns = 1e9 / float(odr_hz)
+            sample_ts["gaps_over_1_5x_odr"] = sum(
+                1 for d in deltas if d > 1.5 * nominal_ns
+            )
+        timing["sample_timestamp"] = sample_ts
+    raw_ts = [int(s.sensor_timestamp) for s in samples if s.sensor_timestamp is not None]
+    if len(raw_ts) >= 2:
+        raw_deltas = [((b - a) & 0xFFFF) for a, b in zip(raw_ts, raw_ts[1:])]
+        timing["sensor_timestamp"] = {
+            "samples": len(raw_ts),
+            "delta_raw_min": int(min(raw_deltas)),
+            "delta_raw_p50": int(_percentile(sorted(raw_deltas), 50)),
+            "delta_raw_max": int(max(raw_deltas)),
+            "zero_delta_count": sum(1 for d in raw_deltas if d == 0),
+            "wrap_count": sum(1 for a, b in zip(raw_ts, raw_ts[1:]) if b < a),
+        }
+    return timing
+
+
+def format_timing(timing) -> str:
+    if not timing:
+        return ""
+
+    def fmt(block) -> str:
+        if not block:
+            return "n/a"
+        return (
+            f"p50={block['p50']:.3f} p95={block['p95']:.3f} "
+            f"p99={block['p99']:.3f} p99.9={block['p99_9']:.3f} max={block['max']:.3f}"
+        )
+
+    lines = [
+        f"timing: loops={timing['loops']} samples={timing['samples']} "
+        f"elapsed={timing['elapsed_s']:g}s rate={timing['effective_rate_hz']:g} Hz "
+        f"period_ms={timing['period_ms']}",
+        "  loop_interval_ms: " + fmt(timing.get("loop_interval_ms")),
+    ]
+    jitter = timing.get("sleep_jitter_ms")
+    if jitter:
+        lines.append(
+            "  sleep_jitter_ms: " + fmt(jitter)
+            + f" over_1.5x={jitter['over_1_5x_period']} over_2x={jitter['over_2x_period']}"
+        )
+    lines.append("  read_duration_ms: " + fmt(timing.get("read_duration_ms")))
+    batch = timing.get("batch_size")
+    if batch:
+        lines.append(
+            f"  batch_size: p50={batch['p50']} p95={batch['p95']} max={batch['max']}"
+        )
+    sample_ts = timing.get("sample_timestamp")
+    if sample_ts:
+        extra = ""
+        if "gaps_over_1_5x_odr" in sample_ts:
+            extra = f" gaps_over_1.5x_odr={sample_ts['gaps_over_1_5x_odr']}"
+        lines.append(
+            f"  sample_timestamp: span={sample_ts['host_span_ms']:.3f} ms "
+            f"max_gap={sample_ts['max_gap_ms']:.3f} ms{extra}"
+        )
+    raw = timing.get("sensor_timestamp")
+    if raw:
+        lines.append(
+            f"  sensor_timestamp: samples={raw['samples']} "
+            f"delta_raw p50={raw['delta_raw_p50']} min={raw['delta_raw_min']} "
+            f"max={raw['delta_raw_max']} zero={raw['zero_delta_count']} "
+            f"wrap={raw['wrap_count']}"
+        )
+    return "\n".join(lines)
+
+
 def _build(args: argparse.Namespace):
     cfg = load_config(args.config)
     if args.backend is None and not cfg.imu.enabled:
@@ -71,6 +216,10 @@ def main(argv=None) -> int:
     ap.add_argument("--seconds", type=float, default=2.0)
     ap.add_argument("--max-samples", type=int, default=200_000,
                     help="样本数安全上限，避免长时间/高频采集内存无限增长")
+    ap.add_argument("--period-ms", type=float, default=0.0,
+                    help="轮询周期（毫秒）；0=不定周期；建议 2–10 用于抖动测量")
+    ap.add_argument("--stats", action="store_true",
+                    help="输出循环间隔/读取耗时/睡眠抖动/FIFO 统计，用于评估 RT 内核")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
 
@@ -86,6 +235,9 @@ def main(argv=None) -> int:
             raise ValueError("--spi-cs 不能为负")
         if args.speed_hz is not None:
             _positive("--speed-hz", args.speed_hz)
+        if (not math.isfinite(float(args.period_ms))
+                or args.period_ms < 0 or args.period_ms > 1000):
+            raise ValueError("--period-ms 必须在 0..1000 内（0=不定周期）")
     except ValueError as exc:
         print(f"[imu_probe] 参数错误：{exc}", file=sys.stderr)
         return 2
@@ -93,18 +245,41 @@ def main(argv=None) -> int:
     imu = None
     samples = []
     error: Exception | None = None
+    loop_starts_ns = []
+    read_durations_ns = []
+    batch_sizes = []
+    start_ns = 0
+    end_ns = 0
     try:
         imu = _build(args)
         imu.start()
+        period_ns = int(round(args.period_ms * 1e6)) if args.period_ms > 0 else 0
+        start_ns = time.monotonic_ns()
+        end_ns = start_ns
+        deadline_ns = start_ns + period_ns if period_ns else 0
         end = time.monotonic() + args.seconds
         while time.monotonic() < end and len(samples) < args.max_samples:
+            if period_ns:
+                now_ns = time.monotonic_ns()
+                if deadline_ns > now_ns:
+                    time.sleep((deadline_ns - now_ns) / 1e9)
+                elif now_ns - deadline_ns > period_ns:
+                    deadline_ns = now_ns
+            t0_ns = time.monotonic_ns()
             batch = imu.read()
+            t1_ns = time.monotonic_ns()
+            loop_starts_ns.append(t0_ns)
+            read_durations_ns.append(t1_ns - t0_ns)
+            batch_sizes.append(len(batch))
             remaining = args.max_samples - len(samples)
             samples.extend(batch[:remaining])
             if len(samples) >= args.max_samples:
                 break
-            if not batch:
+            if period_ns:
+                deadline_ns += period_ns
+            elif not batch:
                 time.sleep(0.001)
+        end_ns = time.monotonic_ns()
     except (OSError, ValueError, RuntimeError, ImuError) as exc:
         error = exc
         print(f"[imu_probe] 失败：{exc}", file=sys.stderr)
@@ -123,6 +298,14 @@ def main(argv=None) -> int:
                 "header_errors", "short_reads", "truncated_reads", "max_fifo_count"):
         if hasattr(imu, key):
             fifo_stats[key] = getattr(imu, key)
+    timing = None
+    if args.stats:
+        timing = summarize_timing(
+            loop_starts_ns, read_durations_ns, batch_sizes,
+            start_ns, end_ns, samples,
+            period_ns=(int(round(args.period_ms * 1e6)) if args.period_ms > 0 else 0),
+            odr_hz=info.odr_hz,
+        )
     summary = {
         "info": info.to_dict(),
         "samples": len(samples),
@@ -130,6 +313,7 @@ def main(argv=None) -> int:
         "max_samples": args.max_samples,
         "truncated": len(samples) >= args.max_samples,
         "fifo": fifo_stats or None,
+        "timing": timing,
         "first": samples[0].to_dict() if samples else None,
         "last": samples[-1].to_dict() if samples else None,
     }
@@ -141,6 +325,8 @@ def main(argv=None) -> int:
               (f" (达到 --max-samples={args.max_samples} 上限)" if summary["truncated"] else ""))
         if fifo_stats:
             print("fifo: " + " ".join(f"{k}={v}" for k, v in fifo_stats.items()))
+        if timing is not None:
+            print(format_timing(timing))
         if samples:
             s = samples[-1]
             print(

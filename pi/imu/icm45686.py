@@ -17,7 +17,7 @@ import warnings
 from dataclasses import dataclass
 from typing import Callable, List, Optional, Protocol, Sequence
 
-from .base import ImuError, ImuInfo, ImuSample
+from .base import ImuError, ImuInfo, ImuSample, host_clock_ns
 
 
 REG_WHO_AM_I = 0x72
@@ -167,7 +167,7 @@ class Icm45686:
     """ICM-45686 over a register transport (normally :class:`SpiTransport`)."""
 
     def __init__(self, transport: RegisterTransport, config: Optional[Icm45686Config] = None,
-                 clock_ns: Callable[[], int] = time.monotonic_ns) -> None:
+                 clock_ns: Callable[[], int] = host_clock_ns) -> None:
         self.transport = transport
         self.config = config or Icm45686Config()
         self._clock_ns = clock_ns
@@ -242,7 +242,7 @@ class Icm45686:
             odr_hz=float(self.config.odr_hz),
             accel_range_g=float(self.config.accel_range_g),
             gyro_range_dps=float(self.config.gyro_range_dps),
-            timestamp_source="host_monotonic + raw_sensor_timestamp",
+            timestamp_source="host CLOCK_BOOTTIME + raw_sensor_timestamp",
         )
 
     def read(self) -> List[ImuSample]:

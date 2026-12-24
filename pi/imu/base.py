@@ -13,11 +13,28 @@ IMU/camera time alignment used by VIO.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
+import time
 from typing import Optional, Protocol, Sequence
 
 
 class ImuError(RuntimeError):
     """IMU transport, identity, or FIFO error."""
+
+
+def host_clock_ns() -> int:
+    """Host clock shared with the camera timestamps where possible.
+
+    Raspberry Pi camera metadata exposes SensorTimestamp in the
+    CLOCK_BOOTTIME domain, so IMU host timestamps default to the same
+    domain.  CLOCK_BOOTTIME and CLOCK_MONOTONIC advance at the same rate and
+    differ only by time spent suspended; using one domain removes a constant
+    offset when mapping IMU samples to camera frames.  Test/desktop platforms
+    without CLOCK_BOOTTIME fall back to monotonic_ns.
+    """
+    try:
+        return int(time.clock_gettime_ns(time.CLOCK_BOOTTIME))
+    except (AttributeError, OSError):
+        return time.monotonic_ns()
 
 
 @dataclass(frozen=True)

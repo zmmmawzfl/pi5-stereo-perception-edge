@@ -1,10 +1,9 @@
 """Deterministic IMU source for tests and offline pipeline work."""
 from __future__ import annotations
 
-import time
 from typing import Callable, List
 
-from .base import ImuInfo, ImuSample
+from .base import ImuInfo, ImuSample, host_clock_ns
 
 
 class SyntheticImu:
@@ -16,7 +15,7 @@ class SyntheticImu:
         *,
         gravity: float = 9.80665,
         max_batch: int = 32,
-        clock_ns: Callable[[], int] = time.monotonic_ns,
+        clock_ns: Callable[[], int] = host_clock_ns,
     ) -> None:
         if odr_hz <= 0:
             raise ValueError("odr_hz 必须 >0")
@@ -43,7 +42,7 @@ class SyntheticImu:
             odr_hz=self.odr_hz,
             accel_range_g=0.0,
             gyro_range_dps=0.0,
-            timestamp_source="host_monotonic",
+            timestamp_source="host CLOCK_BOOTTIME",
         )
 
     def read(self) -> List[ImuSample]:

@@ -24,31 +24,45 @@
 空面丝印（照片核对，实际以你的板子为准）：左列 `NC / INT2 / INT1 / SCX / SDX / CLK_CTL`，右列 `3V3 / GND / SCL / SDA / CS / AD0`。
 卖家引脚说明给出的是“I2C 或 SPI 复用”命名：SPI 模式下 `SCL=SCLK`、`SDA=MOSI`、`AD0=MISO`、`CS=片选`。
 
-| 模块丝印 | Raspberry Pi 5 | 说明 |
-|---|---|---|
-| 3V3 | 3.3 V | **只能 3.3 V 供电，不要接 5 V**；以实物丝印为准 |
-| GND | GND | 就近去耦 |
-| SCL | GPIO11 / SPI0 SCLK | SPI 时钟 |
-| SDA | GPIO10 / SPI0 MOSI | SPI 主机输出 |
-| AD0 | GPIO9 / SPI0 MISO | SPI 主机输入（I2C 模式下是地址选择） |
-| CS | GPIO8 / SPI0 CE0（`/dev/spidev0.0`） | 片选 |
-| INT1 | 可选；当前轮询 FIFO，不接也能跑 | 中断 |
-| NC / INT2 / SCX / SDX / CLK_CTL | 先不接 | INT2=CLK_IN，SCX/SDX=扩展 I2C，CLK_CTL=时钟控制；当前轮询不用 |
+| 模块丝印 | Pi 5 物理 Pin | GPIO / 功能 | 说明 |
+|---|---|---|---|
+| 3V3 | **Pin 1（或 17）** | 3.3 V | **只能 3.3 V 供电，严禁接 Pin 2/4 的 5 V**；以实物丝印为准 |
+| GND | Pin 6/9/14/20/25/30/34/39（任一） | GND | 就近共地；SCLK/MOSI 与地线并走/短回流 |
+| SCL | **Pin 23** | GPIO11 / SPI0 SCLK | SPI 时钟 |
+| SDA | **Pin 19** | GPIO10 / SPI0 MOSI | SPI 主机输出 |
+| AD0 | **Pin 21** | GPIO9 / SPI0 MISO | SPI 主机输入（I2C 模式下是地址选择） |
+| CS | **Pin 24** | GPIO8 / SPI0 CE0（`/dev/spidev0.0`） | 片选 |
+| INT1 | Pin 22（可选） | GPIO25 | 以后做 FIFO 水位中断；当前轮询 FIFO，不接也能跑 |
+| NC / INT2 / SCX / SDX / CLK_CTL | 不接 | — | 悬空；INT2=CLK_IN，SCX/SDX=扩展 I2C，CLK_CTL=时钟控制；当前轮询不用 |
+
+![ICM-45686 12 针模块 → Raspberry Pi 5 GPIO 接线设计](../hardware/v6_imu_bar/imu_pi5_wiring.png)
+
+> 图是接线设计稿（2026-12-24），尚未接实物验证；画的是逻辑映射与物理 Pin 号，实物方向/丝印以模块和 Pi 板为准。
 
 > **注意**：卖家文字里可能写 VCC 5V / 3V3 二选一，但本模块实物丝印是 3V3 且无 VCC 焊盘；接 5 V 可能损坏芯片，按 3.3 V 接。探针只验证 SPI 轮询，不依赖 INT1/INT2。
 
-建议先把模块装进 v6 托盘干装确认高度/排针方向（见 `hardware/v6_imu_bar/README.md`），再用杜邦线或排针转接做探针；不要带电插拔。
+建议先把模块装进 v6 托盘干装确认高度/排针方向（见 `hardware/v6_imu_bar/README.md`），再用母对母杜邦线或 2×6 排母做探针；不要带电插拔。接线前用万用表确认 Pi Pin1/Pin17 对 Pin6/9 为 3.3 V、Pin2/4 是 5 V，不要凭排针位置猜。
 
-先启用 SPI：
+接线注意：
+
+- 线尽量短（建议 ≤10 cm）；SCLK/MOSI 与 GND 并走/就近回流；杜邦线过长或干扰大时先降到 2–4 MHz。
+- 模块 3V3–GND 就近加 100 nF（可并 10 µF）去耦；如波形振铃/误码，SCLK/MOSI 串 22–33 Ω。
+- 排母/杜邦线做应力释放，避免拉弯排针或压到相机 FPC；v6 托盘只托板边，板下 3.0 mm 净空内不得顶到元件。
+- 只焊内侧圆孔 2×6 排针；外圈邮票孔、NC/INT2/SCX/SDX/CLK_CTL 悬空。
+
+先启用 SPI0（当前 2026-12-24 检查：`/boot/firmware/config.txt` 里的 `#dtparam=spi=on` 还是注释状态，`dtoverlay=nospi10` 只禁用 spi10、不影响 SPI0；`/dev/spidev*` 尚未生成）：
 
 ```bash
-sudo raspi-config   # Interface Options -> SPI -> Yes，然后重启
+sudo cp /boot/firmware/config.txt /boot/firmware/config.txt.bak-$(date +%F-%H%M)
+sudo sed -i 's/^#dtparam=spi=on/dtparam=spi=on/' /boot/firmware/config.txt
+grep -n 'dtparam=spi=on' /boot/firmware/config.txt
+sudo reboot
+# 重启后
 ls -l /dev/spidev0.0
 .venv/bin/python -m pip install spidev
 ```
 
-SPI 先用 8 MHz、mode 0；确认 WHO_AM_I 和 FIFO 稳定后再试 24 MHz。
-线尽量短，3.3 V 和 GND 就近去耦。
+也可以用 `sudo raspi-config`（Interface Options -> SPI -> Yes）达到同一效果；改完必须重启。SPI 用 mode 0：先 4 MHz 确认 WHO_AM_I/FIFO，再 8 MHz，稳定后再试 24 MHz。
 
 ## 探针
 
@@ -62,13 +76,26 @@ cd raspberry-pi   # 或你的仓库 clone 目录
 真实模块：
 
 ```bash
+# 先 4 MHz 确认 WHO_AM_I/FIFO，再升到 8 MHz
 .venv/bin/python -m pi.tools.imu_probe \
-  --backend icm45686 --spi-bus 0 --spi-cs 0 --speed-hz 8000000 --seconds 2
+  --backend icm45686 --spi-bus 0 --spi-cs 0 --speed-hz 4000000 --seconds 2
 ```
 
 探针会先读 `WHO_AM_I`（寄存器 `0x72`，ICM-45686 应为 `0xE9`），再配置
 ±32 g / ±4000 dps、3200 Hz FIFO，读 16 字节记录并打印最后一条加速度/角速度。
 如果报 `WHO_AM_I` 不对，先查 CS、SPI 模式、3.3 V 和地线，不要继续改量程。
+
+做时序/抖动评估（判断是否需要 PREEMPT_RT）：
+
+```bash
+# 离线自检
+.venv/bin/python -m pi.tools.imu_probe --backend synthetic --seconds 2 --period-ms 5 --stats
+# 真实模块：空载/负载各跑一次，比较 timing 字段
+.venv/bin/python -m pi.tools.imu_probe --backend icm45686 \
+  --spi-bus 0 --spi-cs 0 --speed-hz 8000000 --seconds 10 --period-ms 5 --stats --json
+```
+
+输出 `timing` 里的 `loop_interval_ms / sleep_jitter_ms / read_duration_ms / batch_size / sensor_timestamp`；完整方法、FIFO 预算和 RT 内核建议见 [imu_timing.md](imu_timing.md)。
 
 ## 配置
 
@@ -94,8 +121,10 @@ imu:
 
 ## 还没做
 
-- 没有把 IMU 样本发布到 ROS，也没有和图像做时间对齐；`timestamp_ns` 是 Pi
-  读 FIFO 的时间，不是曝光时刻。
+- 没有把 IMU 样本发布到 ROS，也没有和图像做时间对齐；当前 `timestamp_ns` 以
+  `CLOCK_BOOTTIME` 主机时间（与相机 `SensorTimestamp` 同域）从读完成时刻按 ODR
+  锚定，**不是曝光时刻**；FIFO 原始时间戳只存 `sensor_timestamp`，尚未换算成 ns。
+  详见 [imu_timing.md](imu_timing.md)（含“先不刷 RT 内核”的结论与实测方法）。
 - 没有陀螺零偏、轴对齐、温漂、安装旋转标定；这些要等模块固定到 v6 托盘/底盘后再做。模块丝印的 X/Y/Z 轴方向需按实物记录，不要假定与机体系一致。
 - 没有 VIO/IMU 融合；OpenVINS/VINS-Fusion 需要连续图像、IMU 和相机-IMU 外参。
 - ICM-45686 的寄存器序列参考公开 ArduPilot 驱动，**尚未在本项目硬件上验证**；

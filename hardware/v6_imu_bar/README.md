@@ -84,6 +84,19 @@ openscad -o /tmp/v6_bar_asm.stl -D 'fpc_down=1' -D 'imu_mount=1' -D 'imu_part=2'
 5. **从底板底部沉孔向上拧入 2 颗 M2×10 螺钉**，进入压板两端螺母；轻拧对角均匀，别压弯 1.2 mm PCB；
 6. 拆装反向操作；模块无螺丝孔，全部由小压板和底部螺钉夹持。
 
+## 电气接线（设计稿，尚未接实物）
+
+模块装进托盘后，排针朝上；用母对母杜邦线或 2×6 排母把模块接到 Pi 5 40-pin 的
+SPI0（3.3V，Pin1/23/19/21/24 等，GND 就近；INT1 可选 Pin22/GPIO25）：
+
+![ICM-45686 12 针模块 → Pi 5 GPIO 接线设计](imu_pi5_wiring.png)
+
+- 物理引脚表、上电检查和 SPI0 启用步骤见 [docs/imu.md](../../docs/imu.md)；
+- 采样时序、FIFO 预算、`imu_probe --stats` 抖动测量和“先不刷 RT 内核”的建议见
+  [docs/imu_timing.md](../../docs/imu_timing.md)；
+- 图由 `make_imu_wiring.py` 生成（输出 `imu_pi5_wiring.png`）；
+- **只能 3.3V 供电，不要接 5V；不要带电插拔；线尽量短**。
+
 ## 打印支撑建议（Snapmaker Artisan / FDM）：当前结构可不开支撑
 
 对 `stl/camera_mount_b80_fpc_down_imu.stl` 逐面检查（向下悬垂且斜率超过 45°，排除贴床底面）后，悬垂面合计约 364 mm²，但**没有需要加支撑的悬空结构**：
