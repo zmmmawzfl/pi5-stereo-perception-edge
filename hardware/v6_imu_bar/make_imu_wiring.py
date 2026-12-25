@@ -93,7 +93,7 @@ d = ImageDraw.Draw(im)
 
 # ---------------- 标题 ----------------
 text(d, 36, 20, 'ICM-45686（12 针模块）→ Raspberry Pi 5 GPIO 接线设计（SPI0，3.3V，直接连接）', 27, INK, True)
-text(d, 36, 62, '空面朝上 / 元件朝下 / 排针朝上（v6.1 托盘）；模块 3V3 只能接 3.3V；SPI mode 0；本图是设计稿，尚未接实物验证', 15, GREY)
+text(d, 36, 62, '空面朝上 / 元件朝下 / 排针朝上（v6.2 托盘）；模块 3V3 只能接 3.3V；SPI mode 0；本图是设计稿，尚未接实物验证', 15, GREY)
 line(d, [(36, 92), (W - 36, 92)], GREY, 1)
 
 # ---------------- 左：模块俯视 ----------------
@@ -259,6 +259,6 @@ yy = 982
 for s in right_notes:
     yy = wrapped(d, 920, yy, s, 12, INK, 830, 20)
 
-text(d, 36, H - 26, '设计稿 2026-12-24；ICM-45686 12 针模块（内侧圆孔/SPI0）；物理引脚按 Pi 5 40-pin 标准排针；实物丝印/万用表为准', 11, GREY)
+text(d, 36, H - 26, '设计稿 2026-12-25；ICM-45686 12 针模块（内侧圆孔/SPI0）；物理引脚按 Pi 5 40-pin 标准排针；实物丝印/万用表为准', 11, GREY)
 im.save(OUT, optimize=True)
 print('wrote', OUT, im.size)
