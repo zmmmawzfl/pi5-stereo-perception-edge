@@ -79,8 +79,27 @@ ICM-45686 --SPI0(mode0, /dev/spidev0.0)--> Pi 5 RP1 --(PCIe)--> spidev(userspace
   `spi_reads.fifo_data count=4585 p50=0.053 p95=0.326 p99=0.375 p99.9=0.608 max=4.807 ms`；
 - 4 MHz / 24 MHz 各 2 s 也通过（WHO_AM_I=0xE9、FIFO 全 0 错误）。
 
-尚未做带载（`stress-ng`/网络/30 fps 推流同时）与 `--max-fifo-records 16/32/64/128`
-粒度对比；现有空闲数据只作为基线，不代替重载验收。
+### 负载与事务粒度（2026-12-25 补充，8 MHz / 3200 Hz）
+
+- **CPU 负载**（`stress-ng --cpu 2` 17 s + 探针 16 s）：`samples=51440`、
+  FIFO 全 0 错误、`max_fifo_count=32`、`timestamp_fallback_batches=0`、
+  `effective=1.0`、`zero=0`；`loop p50=4.999 p95=6.397 p99=7.583 max=10.346`；
+  `read p50=0.556 p95=1.081 p99=2.099 max=8.056`；
+  `spi_fifo_data p99=0.492 max=3.895 ms`。
+- **合成 30 fps 推流负载**（`pi.service --backend synthetic --duration 18`，
+  450 对/15 s = 30.0 fps；探针 12 s）：`samples=38587`、FIFO 全 0 错误、
+  `max_fifo_count=57`、`effective=1.0`、`zero=0`；`loop p50=4.999 p95=6.019
+  p99=7.705 max=18.263`；`read p99=5.027 max=18.236`；
+  `spi_fifo_data p99=0.892 max=6.770 ms`。
+- **注意**：实测时相机未被系统识别（`rpicam-hello --list-cameras` 无相机；
+  `imx219 10/11-0010` probe `-121`），所以以上是 CPU+合成服务负载，不是真实
+  相机采集+JPEG+ZMQ 负载；相机 FPC 恢复后需重做真实 30 fps 推流带载测试。
+- **事务粒度**（`--period-ms 30`，约 96 条/读，6 s/档）：`max_fifo_records=16/
+  32/64/128` 时，`fifo_data` p99 分别约 0.376 / 0.675 / 1.265 / 1.673 ms，
+  max 分别约 0.681 / 2.531 / 4.777 / 1.878 ms；全部无 overflow。
+  `max_fifo_records<96` 时每轮 `backlog_events` 计数（已被分多批排空），
+  128 档 backlog=0；默认 5 ms 轮询（约 16 条/批）+ 64 档空闲无 backlog/overflow。
+  数据见 `/home/chenai/桌面/深度/runs/imu/gran_*.json`。
 
 ## 3. FIFO 读取周期、事务粒度与线程设计
 

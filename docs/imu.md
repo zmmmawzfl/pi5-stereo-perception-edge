@@ -2,9 +2,10 @@
 
 这一层定义 IMU 数据接口、SPI 传输和一个可运行的探针。2026-12-25 已完成首次
 上电验证：4/8/24 MHz 均可读，8 MHz 连续 10 s FIFO 零错误，FIFO 硬件时间戳已
-启用并换算为 `timestamp_ns`。尚未接进 `pi.service` 的采集线程，也没有做 VIO、
-相机-IMU 时间对齐或标定。默认 `imu.enabled=false`，不启动任何 IMU 线程，现有
-双目行为不变。
+启用并换算为 `timestamp_ns`。已提供独立发布工具 [`pi.tools.imu_stream`](imu_stream.md)
+（ZMQ PUB `:5561`，默认 200 Hz）→ Host `pc.ros2.imu_node` → ROS `/imu/data`；
+尚未接进 `pi.service` 的采集线程，也没有做 VIO、相机-IMU 时间对齐或标定。
+默认 `imu.enabled=false`，不启动任何 IMU 线程，现有双目行为不变。
 
 ## 数据接口
 
@@ -154,13 +155,16 @@ imu:
 
 ## 还没做
 
-- 没有把 IMU 样本发布到 ROS，也没有和图像做时间对齐；当前 `timestamp_ns` 由 FIFO
+- 已能通过 [`imu_stream.md`](imu_stream.md) 的 ZMQ 工具 + Host `pc.ros2.imu_node` 发布
+  ROS `/imu/data`，但还没有和图像做时间对齐，也未接入 `robot_localization`/Nav2；
+  当前 `timestamp_ns` 由 FIFO
   16 位硬件时间戳（16 µs/tick）按批内差分重建，并以读完成时刻的 `CLOCK_BOOTTIME`
   锚定最后一条样本（与相机 `SensorTimestamp` 同域，但**不是曝光时刻**）；批边界
   有读取调度抖动，尚未做相机-IMU 偏移/漂移标定。详见 [imu_timing.md](imu_timing.md)
   （含 FIFO/SPI 事务实测方法与“先测再决定是否 RT”的决策路径）。
 - 没有陀螺零偏、轴对齐、温漂、安装旋转标定；这些要等模块固定到 v6.2 托盘/底盘后再做。**模块在 v6.2 托盘中已随固定部分旋转 90°**：IMU 的 X/Y 轴相对相机也转 90°（Z 轴不变），装好后必须按实物丝印记录轴方向并重新标定，不要假定与机体系一致。
-- 没有 VIO/IMU 融合；OpenVINS/VINS-Fusion 需要连续图像、IMU 和相机-IMU 外参。
+- 没有 VIO/IMU 融合；OpenVINS/VINS-Fusion 需要连续图像、IMU 和相机-IMU 外参；
+  `/imu/data` 目前是原始六轴（无姿态），协方差是占位值。
 - ICM-45686 的 WHO_AM_I、FIFO 头、8 MHz 连续读取与硬件时间戳已在本机验证；
   轴方向（模块随 v6.2 托盘旋转 90°，且元件朝下时 Z 轴方向需实测确认）、零偏、
   温漂和安装外参尚未标定，不要直接接 VIO/控制。

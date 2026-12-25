@@ -150,6 +150,7 @@ Host 先起订阅端，再起 Edge；PUB/SUB 不保留历史。默认帧端口 5
 - [装配体检](docs/rig_check.md)
 - [联调运行手册](docs/runbook.md)
 - [IMU 接口（ICM-45686）](docs/imu.md)
+- [IMU ZMQ 发布工具（Pi → Host）](docs/imu_stream.md)
 - [IMU 接线、采样时序与 SPI 事务/RT 方案](docs/imu_timing.md)
 - [AT8236 双路电机驱动（dry-run / 真实输出联锁）](docs/motor_drive.md)
 - [Host 文档](https://github.com/zmmmawzfl/pi5-stereo-perception-host)
