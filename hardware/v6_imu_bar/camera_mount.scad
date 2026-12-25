@@ -10,8 +10,9 @@
 // 通孔是 Ø2.4 水平孔，顶部做了 45° 泪滴，避免 FDM 把孔顶拉塌成椭圆。
 // 打印前务必用卡尺量你手头的板：孔距、孔径、板厚、排线座高度、镜头中心偏移。
 // 基线 = 两个镜头中心距离，不是两块 PCB 边缘距离。
-// 四种形态同一个文件：默认 130x38 独立版本；stack=1 与 Pi 托盘叠装；lid=1 当 Pi 5 盒子顶盖（底板放大到 132x70 + 两条排线槽）；
-// fpc_down=1 排线朝下 + 立板过线槽（Pi 放在支架后面）。四种形态互斥/可叠加，默认全部关掉。
+// 四种形态同一个文件：默认 128x38 车架版（chassis_mount=1，适配 128x195 小车底板的 24x30 孔组，8 个 M3 孔）；
+// chassis_mount=0 退回旧 130x38 独立版本；stack=1 与 Pi 托盘叠装；lid=1 当 Pi 5 盒子顶盖（底板放大到 132x70 + 两条排线槽）；
+// fpc_down=1 排线朝下 + 立板过线槽（Pi 放在支架后面）。stack/lid/fpc_down 互斥/可叠加，默认关掉；chassis_mount 默认开。
 
 /* [Baseline] */
 baseline = 80;          // 镜头中心距；推荐 80（近距操作/室内）
@@ -70,13 +71,23 @@ raise_z = (imu_mount == 1) ? imu_raise_z : 0;
 plate_w = 34;           // 立板宽
 plate_h = 38 + raise_z; // 立板高（imu_mount=1 时随镜头上移加高）
 plate_t = 6;            // 立板厚：M2x8 刚好穿完 PCB+立柱+螺母、尖端不出背面；螺母槽后墙 4.05
-base_t = 8;             // 底板厚（含 1/4-20 螺母槽）
+base_t = 8;             // 底板厚（v6 起底部实心，无三脚架槽）
 base_depth = 38;        // 底板深
 base_margin = 8;        // 底板两端余量
 lens_z = 26 + raise_z;  // 镜头中心离底面高度（imu_mount=1 时上移）
 tripod_d = 6.4;         // 1/4-20 螺钉过孔
 tripod_trap_d = 13;     // 1/4-20 六角螺母对角间隙（按你的螺母实测）
 tripod_trap_h = 5.6;    // 螺母槽深；底板 8mm，留 2.4mm 顶
+
+/* [Chassis mount：128×195 小车底板（24×30 孔组，M3）] */
+chassis_mount = 1;       // 1 = 车架版（默认）：底板宽 128（与车底板齐平）+ 8 个 M3 通孔（前排或后排 24×30 孔组通用）；0 = 旧 130×38 独立版
+chassis_mount_len = 128; // 小车底板宽 128；原独立版底板 130 宽，车架版收窄到 128
+chassis_hole_d = 4.0;    // M3 过孔（车底板孔 Ø3.5；打印孔留 0.5 余量，兼容孔径/孔距误差）
+chassis_hole_x_out = 52; // 外侧孔 X（底板中心为 0；对应车底板 x=12/116，即 ±52）
+chassis_hole_x_in = 28;  // 内侧孔 X（对应车底板 x=36/92，即 ±28）；内外间距 24
+chassis_hole_y_front = 4; // 前排孔 Y（底板本地；前缘 Y=+8，孔心距前缘 4.0）
+chassis_hole_row_dy = 30; // 前后排孔距 30（后排 Y=4-30=-26；距后缘 4.0）
+chassis_edge_chamfer = 3; // 车架版底板前角 3×3 倒角，避开车底板前角约 3mm 斜切（不悬出）
 
 /* [Stack：与 Pi 5 托盘叠装（2026-11-21 追加）] */
 stack = 0;              // 1 = 叠装版：后侧加 2 个 M3 立柱孔 + 底面加 4 个风扇螺母槽与 6mm 风扇立柱
@@ -129,6 +140,8 @@ gusset_top = (fpc_down == 1) ? 15 + raise_z : lens_z;
 // 立板中心 = PCB 中心；镜头中心相对 PCB 中心偏移 lens_dx/lens_dz。
 plate_spacing = baseline - 2 * lens_dx;
 base_len = plate_spacing + plate_w + 2 * base_margin;
+base_len_eff = (chassis_mount == 1) ? chassis_mount_len : base_len;
+base_y0 = -base_depth + 8;   // 底板后缘 Y=-30（前缘 Y=+8，深 38 不变）
 plate_z0 = base_t - 2;  // 与底板重叠 2mm，保证 union 后不脱开
 plate_z1 = plate_z0 + plate_h;
 board_cz = lens_z - lens_dz;
@@ -276,6 +289,23 @@ module imu_bar_plate() {
     }
 }
 
+// 底板：普通版 130×38；车架版收窄到 128 并在前角做 3×3 倒角；顶盖版另算
+module chassis_base() {
+    difference() {
+        translate([-base_len_eff / 2, base_y0, 0])
+            cube([base_len_eff, base_depth, base_t]);
+        if (chassis_mount == 1)
+            for (sx = [-1, 1])
+                translate([0, 0, -0.1])
+                    linear_extrude(height = base_t + 0.2)
+                        polygon(points = [
+                            [sx * (base_len_eff / 2 - chassis_edge_chamfer), base_y0 + base_depth],
+                            [sx * base_len_eff / 2, base_y0 + base_depth],
+                            [sx * base_len_eff / 2, base_y0 + base_depth - chassis_edge_chamfer]
+                        ]);
+    }
+}
+
 module body() {
     union() {
         // 底板：普通版 130x38；顶盖版放大到 132x70 圆角板，四角与盒子同半径
@@ -285,8 +315,7 @@ module body() {
                     translate([sx * (lid_len / 2 - lid_r), lid_cy + sy * (lid_depth / 2 - lid_r), 0])
                         cylinder(h = base_t, r = lid_r);
         else
-            translate([-base_len / 2, -base_depth + 8, 0])
-                cube([base_len, base_depth, base_t]);
+            chassis_base();
 
         // 两片立板
         plate(-plate_spacing / 2);
@@ -313,13 +342,19 @@ module mount_all() {
 difference() {
     body();
 
-    // 新版：底板底部不预开三脚架槽/六角槽，也不开安装孔；
-    // 等小车车架到货后再统一选位置开安装孔/挖空。
+    // 车架版（chassis_mount=1）：8 个 M3 通孔，对准 128×195 小车底板的 24×30 孔组
+    // （前组 y=20.4/50.4 或后组 y=142.3/172.3；x=12/36/92/116；见 README 与车架安装图）。
+    // 其余旧三脚架槽/六角槽/前侧孔保持删除。
+    if (chassis_mount == 1)
+        for (sx = [-1, 1], hx = [chassis_hole_x_out, chassis_hole_x_in])
+            for (hy = [chassis_hole_y_front, chassis_hole_y_front - chassis_hole_row_dy])
+                translate([sx * hx, hy, -0.1])
+                    cylinder(h = base_t + 0.2, d = chassis_hole_d, $fn = 32);
 
     if (stack_eff == 1) {
         // 后侧两个 M3 立柱孔（叠装时 M3x55 从这里穿下去，进托盘的螺母）
         for (sx = [-1, 1])
-            translate([sx * (base_len / 2 - 6), stack_y2, -fan_boss_h - 0.1])
+                translate([sx * (base_len_eff / 2 - 6), stack_y2, -fan_boss_h - 0.1])
                 cylinder(h = base_t + fan_boss_h + 0.2, d = m3_clear_d, center = false);
 
         for (fx = [-1, 1], fy = [-1, 1]) {
@@ -423,6 +458,15 @@ if (imu_mount == 1)
              "；短针伸入约 ", imu_pin_tail_protrude - imu_pin_block_clear, "mm，孔底到短针尖余量 ", (imu_flat_z0 - imu_pin_tail_protrude) - (imu_pin_block_top_z - imu_pin_hole_depth), "mm；12 孔兼作 PCB 定位"));
 if (imu_mount == 1 && fpc_down == 0)
     echo("提示：imu_mount=1 配合 fpc_down=1 才是完整新版本（抬高镜头+排线槽+IMU 卡夹）");
+if (chassis_mount == 1)
+    echo(str("车架版：底板 ", base_len_eff, " × ", base_depth, " × ", base_t,
+             "；8×M3 过孔 Ø", chassis_hole_d, "，X=±", chassis_hole_x_out, "/±", chassis_hole_x_in,
+             "，Y=+", chassis_hole_y_front, "/", chassis_hole_y_front - chassis_hole_row_dy,
+             "（底板本地；前排距前缘 ", 8 - chassis_hole_y_front, "，后排距后缘 ",
+             (chassis_hole_y_front - chassis_hole_row_dy) - base_y0,
+             "）；对准 128×195 车底板 24×30 孔组：前组 y=20.4/50.4 或后组 y=142.3/172.3，x=12/36/92/116"));
+if (chassis_mount == 1 && lid == 1)
+    echo("警告：chassis_mount 与 lid 同时开会把 8 个 M3 孔也开到顶盖上，一般不要同时用");
 echo(str("PCB 架空 ", standoff_h, " mm，M2 ", screw_mode == 0 ? "自攻×8" : str("机牙×8 + 六角螺母×8（对边 ", nut_af, "，深 ", nut_h, "）"), "，孔距 ", hole_dx, "x", hole_dy));
 // 打印方向：底板贴床，立板朝上；螺母槽开口朝后（-Y），不需要在腔里塞支撑。
 // 支撑只加在两处：8 个立柱的圆柱下表面、底板中间 1/4-20 螺母槽的顶（≥5mm 跨度）。
