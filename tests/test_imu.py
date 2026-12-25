@@ -52,6 +52,17 @@ class ImuConfigTest(unittest.TestCase):
         cfg = load_config("configs/default.yaml")
         self.assertFalse(cfg.imu.enabled)
         self.assertEqual(cfg.imu.backend, "none")
+        self.assertEqual(cfg.imu.gyro_ui_lpf, "odr/32")
+        self.assertEqual(cfg.imu.accel_ui_lpf, "odr/32")
+
+    def test_ui_lpf_is_validated(self):
+        with self.assertRaises(ValueError):
+            load_config(overrides={"imu.gyro_ui_lpf": "odr/3"})
+        with self.assertRaises(ValueError):
+            load_config(overrides={"imu.accel_ui_lpf": "100hz"})
+        cfg = load_config(overrides={"imu.gyro_ui_lpf": " ODR/16 ", "imu.accel_ui_lpf": "bypass"})
+        self.assertEqual(cfg.imu.gyro_ui_lpf, "odr/16")
+        self.assertEqual(cfg.imu.accel_ui_lpf, "bypass")
 
     def test_icm_odr_is_restricted(self):
         with self.assertRaises(ValueError):

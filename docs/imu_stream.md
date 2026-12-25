@@ -157,7 +157,10 @@ odr_hz,rate_hz,stride,actual_hz,note
 
 ## 限制
 
-- 只做 Pi→Host 的原始 IMU 发布；不做 ROS 发布、VIO、标定、时间对齐或滤波。
+- 只做 Pi→Host 的 IMU 发布；不做 ROS 发布、VIO、标定、时间对齐或软件二次滤波。
+  ICM-45686 片内 UI 低通默认开启（`imu.gyro_ui_lpf`/`imu.accel_ui_lpf` 默认
+  `odr/32` = 100 Hz；详见 [imu.md](imu.md)），这是传感器硬件设置；设为 `bypass`
+  可输出未滤波原始噪声。
 - 无认证/加密/压缩；默认 `0.0.0.0` 监听，仅在可信局域网使用，或改 `--bind`。
 - 单进程单 PUB；不支持多路复用/重连/持久化；Host 重连会丢开头消息。
 - ICM 仅支持 3200/6400 Hz、±32 g、±4000 dps（与 `Icm45686Config` 一致）；
@@ -169,6 +172,10 @@ odr_hz,rate_hz,stride,actual_hz,note
   → `samples_read=9654`、`samples_published=604`、FIFO `overflow_events=0`、
   `backlog_events=0`、`max_fifo_count=17`；`loop p50=5.058 p99=5.307 max=6.182 ms`。
   10 s `imu_probe --period-ms 5 --stats` 见 `docs/imu.md`：`fallback=0`、raw delta 19/20 tick。
+- **默认 UI LPF（100 Hz）复验**（2026-12-25 22:24）：3 s `--rate-hz 200`
+  → `samples_read=9660`、`samples_published=604`（200 Hz）、`overflow_events=0`、
+  `max_fifo_count=45`；寄存器 `0xA4AC=0x84`、`0xA583=0x04`；静态噪声对比见
+  `docs/imu.md` 与 `runs/opt_20261225/imu_noise/`。
 - **仍待验证**：真实相机 30 fps 采集与 IMU 发布同时带载（IMU + 相机并发）下的
   稳定性、循环抖动与丢样；本仓库测试套件本身只用 synthetic/fake backend，
   不访问 SPI/GPIO/相机。

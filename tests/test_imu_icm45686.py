@@ -6,6 +6,8 @@ from pi.imu.icm45686 import (
     FIFO_RECORD_SIZE,
     Icm45686,
     Icm45686Config,
+    IPREG_SYS1_GYRO_UI_LPF_ADDR,
+    IPREG_SYS2_ACCEL_UI_LPF_ADDR,
     REG_ACCEL_CONFIG0,
     REG_FIFO_CONFIG0,
     REG_FIFO_CONFIG3,
@@ -26,7 +28,8 @@ class FakeTransport:
         self.who = who
         self.fifo = bytearray(fifo)
         self.regs = {}
-        self.banks = {0xA258: 0}
+        # Power-on defaults: timestamp enable off, gyro HPF bypass set.
+        self.banks = {0xA258: 0, IPREG_SYS1_GYRO_UI_LPF_ADDR: 0x80}
         self.bank_writes = []
         self.read_calls = []
         self.closed = False
@@ -77,7 +80,11 @@ class Icm45686Test(unittest.TestCase):
         # IPREG TOP1 0xA258 bit0 is the hardware timestamp enable; the direct
         # SMC_CONTROL_0 (0x58) bit0 is not equivalent. Hardware needs this bit
         # restored after every power cycle.
-        self.assertEqual(transport.bank_writes, [(0xA258, 0x01)])
+        self.assertEqual(
+            transport.bank_writes,
+            [(0xA258, 0x01), (IPREG_SYS1_GYRO_UI_LPF_ADDR, 0x84),
+             (IPREG_SYS2_ACCEL_UI_LPF_ADDR, 0x04)],
+        )
 
     def test_timestamp_enable_preserves_other_ipreg_bits(self):
         transport = FakeTransport()
@@ -85,9 +92,38 @@ class Icm45686Test(unittest.TestCase):
         imu = Icm45686(transport, Icm45686Config(odr_hz=3200))
         imu.start()
         self.assertEqual(transport.banks[0xA258], 0x61)
-        self.assertEqual(transport.bank_writes, [(0xA258, 0x61)])
+        self.assertEqual(
+            transport.bank_writes,
+            [(0xA258, 0x61), (IPREG_SYS1_GYRO_UI_LPF_ADDR, 0x84),
+             (IPREG_SYS2_ACCEL_UI_LPF_ADDR, 0x04)],
+        )
         # The direct SMC_CONTROL_0 register is not repurposed as a substitute.
         self.assertNotIn(0x58, transport.regs)
+
+    def test_ui_lpf_config_and_preserves_upper_bits(self):
+        transport = FakeTransport()
+        transport.banks[IPREG_SYS1_GYRO_UI_LPF_ADDR] = 0x80  # HPF bypass, bypass LPF
+        transport.banks[IPREG_SYS2_ACCEL_UI_LPF_ADDR] = 0x00
+        imu = Icm45686(
+            transport,
+            Icm45686Config(odr_hz=3200, gyro_ui_lpf="odr/16", accel_ui_lpf="bypass"),
+        )
+        imu.start()
+        self.assertEqual(transport.banks[IPREG_SYS1_GYRO_UI_LPF_ADDR], 0x83)
+        self.assertEqual(transport.banks[IPREG_SYS2_ACCEL_UI_LPF_ADDR], 0x00)
+        self.assertEqual(
+            transport.bank_writes,
+            [(0xA258, 0x01), (IPREG_SYS1_GYRO_UI_LPF_ADDR, 0x83),
+             (IPREG_SYS2_ACCEL_UI_LPF_ADDR, 0x00)],
+        )
+
+    def test_ui_lpf_validation(self):
+        self.assertEqual(Icm45686Config().gyro_ui_lpf, "odr/32")
+        self.assertEqual(Icm45686Config().accel_ui_lpf, "odr/32")
+        with self.assertRaises(ValueError):
+            Icm45686Config(gyro_ui_lpf="odr/3")
+        with self.assertRaises(ValueError):
+            Icm45686Config(accel_ui_lpf="100hz")
 
     def test_wrong_who_am_i_fails(self):
         transport = FakeTransport(who=0x00)

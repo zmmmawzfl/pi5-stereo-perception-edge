@@ -142,6 +142,8 @@ imu:
   accel_range_g: 32
   gyro_range_dps: 4000
   max_fifo_records: 64
+  gyro_ui_lpf: "odr/32"     # bypass|odr/4|odr/8|odr/16|odr/32|odr/64|odr/128
+  accel_ui_lpf: "odr/32"    # 3200 Hz ODR 时 odr/32 = 100 Hz；bypass 关闭
 ```
 
 当前 ICM 后端只支持 3200/6400 Hz、±32 g、±4000 dps；FIFO 每条 16 字节，
@@ -156,6 +158,41 @@ imu:
 直接地址 `SMC_CONTROL_0`（`0x58`）的 bit0 不是等价使能；只写 `0x58=0x05`
 时时间戳字段仍为 `0x0000`。
 
+### UI 低通滤波与噪声（2026-12-25 新增）
+
+ICM-45686 的陀螺/加速度计自带 UI 低通滤波器，由 IPREG 寄存器控制：
+`GYRO_UI_LPFBW`（`0xA4AC`，bits2:0）和 `ACCEL_UI_LPFBW`（`0xA583`，bits2:0）。
+编码：`000` bypass、`001` ODR/4、`010` ODR/8、`011` ODR/16、`100` ODR/32、
+`101` ODR/64、`110` ODR/128；3200 Hz ODR 时分别对应 800/400/200/100/50/25 Hz。
+驱动在传感器仍关闭时读-改-写这两个寄存器（保留 gyro bit7 `HPF bypass` 和保留位），
+配置项为 `imu.gyro_ui_lpf` / `imu.accel_ui_lpf`，默认都是 `odr/32`（100 Hz）；
+`bypass` 可恢复原始噪声。
+
+实测（`runs/opt_20261225/imu_noise/`）：
+
+- **反平衡 ABBA**（4×2 s bypass 与 4×2 s 100 Hz 交错，桌面 DSH 负载下，8 MHz/
+  3200 Hz；每段 1 ms 轮询）：加速度计三轴 std 中位数从
+  `0.0435/0.0449/0.0443` 降到 `0.0195/0.0208/0.0189 m/s²`（约降 52–57%）；
+  陀螺三轴 std 中位数从 `0.00619/0.00376/0.00499` 降到
+  `0.00386/0.00216/0.00226 rad/s`（约降 38–55%）。所有段 `overflow_events=0`、
+  `timestamp_fallback_batches=0`、`max_fifo_count<=58`；逐轴原始 JSON 见
+  `abba_*.json`。
+- **较早的单段 8 s 测量**（负载较低时）：bypass 加速度计 std 约
+  `0.0476/0.0489/0.0451`、陀螺约 `0.00399/0.00333/0.00380`；100 Hz 时
+  加速度计约 `0.0194/0.0202/0.0183`、陀螺约 `0.00165/0.00126/0.00146`。
+  50 Hz/25 Hz 可进一步降噪，但一阶群延迟更长（约 3.2/6.4 ms），默认不启用。
+- **生产路径复验**（`configs/default.yaml` → `build_imu` → 驱动）：寄存器实际为
+  `0xA4AC=0x84`（bit7=1 保留 + LPF=100 Hz）、`0xA583=0x04`、`0xA258=0x61`。
+  3 s `imu_probe --period-ms 1`：`samples=9661`、FIFO 全 0 错误、
+  `timestamp_fallback_batches=0`、`effective_ratio=1.0`、raw delta 19/20/20、
+  `wrap_count=3`；3 s 硬件 `imu_stream --rate-hz 200`：`samples_read=9660`、
+  `samples_published=604`（200 Hz）、FIFO `overflow_events=0`、`max_fifo_count=45`。
+- **限制/待验证**：以上是**静态**噪声与寄存器/时序验证。100 Hz 一阶 LPF 的
+  群延迟约 1.6 ms（200 Hz 输出间隔 5 ms；30 fps 帧间隔 33 ms），但尚未用
+  转台/手摇做频率响应，也未在真实小车上验证电机振动下的效果；DSH 桌面负载
+  本身会带来 CPU/风扇振动，正式装车后应重测。高动态场景可改 `odr/16`
+  （200 Hz，群延迟约 0.8 ms）或 `bypass`，然后重新评估噪声与延迟。
+
 ## 还没做
 
 - 已能通过 [`imu_stream.md`](imu_stream.md) 的 ZMQ 工具 + Host `pc.ros2.imu_node` 发布
@@ -168,6 +205,8 @@ imu:
 - 没有陀螺零偏、轴对齐、温漂、安装旋转标定；这些要等模块固定到 v6.2 托盘/底盘后再做。**模块在 v6.2 托盘中已随固定部分旋转 90°**：IMU 的 X/Y 轴相对相机也转 90°（Z 轴不变），装好后必须按实物丝印记录轴方向并重新标定，不要假定与机体系一致。
 - 没有 VIO/IMU 融合；OpenVINS/VINS-Fusion 需要连续图像、IMU 和相机-IMU 外参；
   `/imu/data` 目前是原始六轴（无姿态），协方差是占位值。
+- 已启用 ICM 片内 UI LPF（默认 100 Hz，`odr/32`）并验证静态噪声下降、FIFO/
+  时间戳/200 Hz 流不变；动态频率响应、真实小车振动与相机-IMU 融合效果尚未验证。
 - ICM-45686 的 WHO_AM_I、FIFO 头、8 MHz 连续读取与硬件时间戳已在本机验证；
   轴方向（模块随 v6.2 托盘旋转 90°，且元件朝下时 Z 轴方向需实测确认）、零偏、
   温漂和安装外参尚未标定，不要直接接 VIO/控制。

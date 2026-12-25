@@ -462,10 +462,14 @@ class ImuConfig:
     accel_range_g: int = 32
     gyro_range_dps: int = 4000
     max_fifo_records: int = 64
+    gyro_ui_lpf: str = "odr/32"
+    accel_ui_lpf: str = "odr/32"
 
     def __post_init__(self) -> None:
         self.enabled = _parse_bool(self.enabled, "imu.enabled")
         self.backend = str(self.backend).lower()
+        self.gyro_ui_lpf = str(self.gyro_ui_lpf).strip().lower()
+        self.accel_ui_lpf = str(self.accel_ui_lpf).strip().lower()
         self.spi_bus = int(self.spi_bus)
         self.spi_cs = int(self.spi_cs)
         self.spi_speed_hz = int(self.spi_speed_hz)
@@ -493,6 +497,11 @@ class ImuConfig:
             raise ValueError("当前 ICM-45686 只配置 ±32 g / ±4000 dps")
         if not 1 <= self.max_fifo_records <= 128:
             raise ValueError("imu.max_fifo_records 必须在 1..128 内")
+        lpf_values = ("bypass", "odr/4", "odr/8", "odr/16", "odr/32", "odr/64", "odr/128")
+        if self.gyro_ui_lpf not in lpf_values:
+            raise ValueError(f"imu.gyro_ui_lpf={self.gyro_ui_lpf!r} 不支持；可选 {list(lpf_values)}")
+        if self.accel_ui_lpf not in lpf_values:
+            raise ValueError(f"imu.accel_ui_lpf={self.accel_ui_lpf!r} 不支持；可选 {list(lpf_values)}")
 
 
 @dataclass

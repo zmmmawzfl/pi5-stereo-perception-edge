@@ -97,6 +97,8 @@ imu:
   accel_range_g: 32
   gyro_range_dps: 4000
   max_fifo_records: 64
+  gyro_ui_lpf: "odr/32"     # bypass|odr/4|odr/8|odr/16|odr/32|odr/64|odr/128; 3200Hz→100Hz
+  accel_ui_lpf: "odr/32"    # 默认 100Hz（静态噪声较 bypass 约降 40–60%，群延迟约 1.6ms）
 
 proof:
   enabled: false

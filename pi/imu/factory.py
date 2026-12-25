@@ -27,6 +27,8 @@ def build_imu(cfg: AppConfig) -> Optional[ImuBackend]:
                 accel_range_g=cfg.imu.accel_range_g,
                 gyro_range_dps=cfg.imu.gyro_range_dps,
                 max_fifo_records=cfg.imu.max_fifo_records,
+                gyro_ui_lpf=cfg.imu.gyro_ui_lpf,
+                accel_ui_lpf=cfg.imu.accel_ui_lpf,
             ),
         )
     raise ValueError(f"imu.backend={backend!r} 不支持")

@@ -123,6 +123,32 @@ ICM-45686 --SPI0(mode0, /dev/spidev0.0)--> Pi 5 RP1 --(PCIe)--> spidev(userspace
   128 档 backlog=0；默认 5 ms 轮询（约 16 条/批）+ 64 档空闲无 backlog/overflow。
   数据见 `/home/chenai/桌面/深度/runs/imu/gran_*.json`。
 
+### UI 低通滤波与静态噪声（2026-12-25 22:11–22:23，8 MHz / 3200 Hz）
+
+- 片内 UI LPF：`GYRO_UI_LPFBW`（`0xA4AC` bits2:0）和 `ACCEL_UI_LPFBW`
+  （`0xA583` bits2:0）；`000` bypass、`001/010/011/100/101/110` 分别为
+  ODR/4、ODR/8、ODR/16、ODR/32、ODR/64、ODR/128（3200 Hz ODR 时
+  800/400/200/100/50/25 Hz）。驱动在 sensors off 前读-改-写，保留 gyro bit7
+  `HPF bypass`；配置键 `imu.gyro_ui_lpf` / `imu.accel_ui_lpf`，默认 `odr/32`
+  （100 Hz）；`bypass` 可关闭。
+- **反平衡 ABBA**（4×2 s bypass 与 4×2 s 100 Hz 交错，桌面 DSH 负载，`--period-ms 1`；
+  见 `runs/opt_20261225/imu_noise/abba_*.json`）：加速度计 std 中位数
+  `0.0435/0.0449/0.0443 → 0.0195/0.0208/0.0189 m/s²`（约降 52–57%）；陀螺
+  `0.00619/0.00376/0.00499 → 0.00386/0.00216/0.00226 rad/s`（约降 38–55%）。
+  8 段全部 `overflow_events=0`、`timestamp_fallback_batches=0`、`max_fifo_count<=58`。
+- **较早单段 8 s**（较低负载）：bypass 加速度计 std `0.0476/0.0489/0.0451`、
+  陀螺 `0.00399/0.00333/0.00380`；100 Hz 时 `0.0194/0.0202/0.0183` 和
+  `0.00165/0.00126/0.00146`。50/25 Hz 可进一步降低，但群延迟约 3.2/6.4 ms，默认不启用。
+- **生产路径复验**：寄存器 `0xA4AC=0x84`、`0xA583=0x04`、`0xA258=0x61`；
+  3 s `imu_probe --period-ms 1` 得 `samples=9661`、FIFO 全 0、`fallback=0`、
+  `effective=1.0`、raw delta 19/20/20；3 s 硬件 `imu_stream --rate-hz 200` 得
+  `samples_read=9660`、`samples_published=604`、`overflow=0`、`max_fifo_count=45`。
+- **负载注意**：DSH 桌面本身占用 CPU 且可能引起风扇/桌面振动；ABBA 用于抵消
+  负载漂移。DSH 重载时 5 ms 轮询的 8 s 单段曾出现 1 次 FIFO 满（`overflow=1`），
+  1 ms 轮询的 ABBA/探针为 0；真实小车装车后需重测振动与 30 fps 相机并发负载。
+- **动态未验证**：100 Hz 一阶群延迟约 1.6 ms（200 Hz 输出间隔 5 ms，30 fps 帧
+  33 ms）；未做转台/手摇频率响应。高动态可改 `odr/16`（200 Hz）或 `bypass`。
+
 ## 3. FIFO 读取周期、事务粒度与线程设计
 
 | 项 | 值 / 建议 |
@@ -261,16 +287,18 @@ Host 侧负载。
 2. ~~4/8/24 MHz 探针与 FIFO/时间戳验证~~（2026-12-25 已完成：WHO_AM_I=0xE9，
    8 MHz 10 s FIFO 0 错误，时间戳 `effective=1.0`、raw delta 19/20 tick、fallback=0；
    并修复掉电后 `0xA258` 时间戳使能复位导致 raw 全 0 的回归）。
-3. 静态 1 g、轴方向（丝印 X/Y/Z 与机体系，注意模块随托盘旋转 90° 且元件朝下）、
-   零偏/温漂；记录 `sensor_timestamp` 增量与 `timestamp_ns`/相机偏移。
-4. 空闲/重载 `--stats --period-ms 5` 对比：重点看 `fifo.overflow_events`、
-   `spi_reads.fifo_data.duration_ms` p99/max、`sensor_timestamp.effective_ratio`；
-   用 `--max-fifo-records` 做 16/32/64/128 粒度对比；必要时再评估 DMA/中断优先级。
+3. ~~静态噪声与 UI LPF 对比~~（2026-12-25 已完成静态 ABBA/生产路径验证；
+   默认 100 Hz）。仍需：静态 1 g、轴方向（丝印 X/Y/Z 与机体系，注意模块随托盘
+   旋转 90° 且元件朝下）、零偏/温漂；记录 `sensor_timestamp` 增量与
+   `timestamp_ns`/相机偏移。
+4. ~~空闲/重载、事务粒度对比~~（2026-12-25 已完成，见上）；装车后补真实相机
+   30 fps + 电机振动带载；验证 LPF 动态频率响应/群延迟与 VIO 效果。
 5. 根据第 5 节决策路径决定是否 A/B RT；相机-IMU 时间偏移/漂移测量后再设计 VIO/
    时间对齐；当前**没有** VIO/外参/标定。
 
-尚未做：静态 1 g/轴/零偏标定、带载与事务粒度对比、服务内独立 IMU 线程、INT1 中断、
-SPI DMA/中断线程优先级实测、相机-IMU 在线对齐、Kalibr/OpenVINS、RT 内核 A/B。
+尚未做：静态 1 g/轴/零偏标定、真实相机+电机带载与振动、LPF 动态频率响应、
+服务内独立 IMU 线程、INT1 中断、SPI DMA/中断线程优先级实测、相机-IMU 在线对齐、
+Kalibr/OpenVINS、RT 内核 A/B。
 
 ## 7. 参考（外部资料，2026-12 核对）
 
