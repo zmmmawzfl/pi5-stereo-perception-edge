@@ -38,6 +38,12 @@ REG_INTF_CONFIG0 = 0x2C
 REG_MISC2 = 0x7F
 REG_IREG_ADDRH = 0x7C
 REG_IREG_DATA = 0x7E
+# IPREG TOP1 0xA258 bit0 is the hardware timestamp enable. It lives in the
+# indirect (IPREG) space; the directly addressed SMC_CONTROL_0 (0x58) bit0 is
+# NOT equivalent (writing 0x58=0x05 alone left every FIFO timestamp at 0).
+# The bit is cleared by a power cycle, so it must be restored on every start.
+IPREG_TOP1_TMST_EN_ADDR = 0xA258
+IPREG_TOP1_TMST_EN = 0x01
 
 FIFO_RECORD_SIZE = 16
 FIFO_HEADER = 0x68  # accel + gyro + temperature + timestamp field
@@ -233,6 +239,13 @@ class Icm45686:
         # Stop FIFO before changing ODR/range.
         t.write_reg(REG_FIFO_CONFIG3, 0x00)
         t.write_reg(REG_FIFO_CONFIG0, 0x00)
+        # Re-enable the IPREG TOP1 hardware timestamp counter. This bit is
+        # reset by power loss; without it the 16-byte records still carry
+        # header 0x68 but their timestamp bytes stay 0x0000.
+        t.write_bank(
+            IPREG_TOP1_TMST_EN_ADDR,
+            t.read_bank(IPREG_TOP1_TMST_EN_ADDR) | IPREG_TOP1_TMST_EN,
+        )
         # ±4000 dps / ±32 g, selected FIFO ODR.
         t.write_reg(REG_GYRO_CONFIG0, self.config.odr_code)
         t.write_reg(REG_ACCEL_CONFIG0, self.config.odr_code)

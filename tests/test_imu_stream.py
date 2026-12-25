@@ -994,7 +994,10 @@ class CliLoopTest(_CliTestCase):
         )
         self.assertEqual(rc, 2)
         self.assertTrue(fake.stopped)
-        self.assertEqual(RecordingPublisher.instances, [])
+        # The PUB socket is bound before the sensor starts, so it exists and
+        # must be closed on startup failure.
+        self.assertEqual(len(RecordingPublisher.instances), 1)
+        self.assertTrue(RecordingPublisher.instances[0].closed)
         summary = json.loads(out)
         self.assertFalse(summary["ok"])
         self.assertEqual(summary["exit_code"], 2)

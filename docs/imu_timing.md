@@ -1,8 +1,8 @@
 # IMU 接线、采样时序与实时内核方案（ICM-45686 → Pi 5 GPIO, SPI0）
 
-> 状态：**2026-12-25 已完成首次上电验证**（4/8/24 MHz、8 MHz 10 s FIFO 零错误、
-> FIFO 硬件时间戳已启用并换算为 ns）；当前系统仍为 stock 内核，未刷 RT；轴/零偏/
-> 相机-IMU 时间对齐尚未标定。
+> 状态：**2026-12-25 已完成首次上电验证与上电复位回归**（4/8/24 MHz、8 MHz 10 s
+> FIFO 零错误、FIFO 硬件时间戳已启用并换算为 ns；`0xA258` 时间戳使能每次 start
+> 重写）；当前系统仍为 stock 内核，未刷 RT；轴/零偏/相机-IMU 时间对齐尚未标定。
 > 接线图见 [hardware/v6_imu_bar/imu_pi5_wiring.png](../hardware/v6_imu_bar/imu_pi5_wiring.png)，
 > 引脚/接线说明见 [imu.md](imu.md)，v6 机械安装见
 > [hardware/v6_imu_bar/README.md](../hardware/v6_imu_bar/README.md)。
@@ -58,7 +58,8 @@ ICM-45686 --SPI0(mode0, /dev/spidev0.0)--> Pi 5 RP1 --(PCIe)--> spidev(userspace
   时间；统一到同一域后，相机与 IMU 的主机时间戳不再有常量偏移。
 - **强制要求**：不要把“读 FIFO 的时刻”当成“传感器曝光/采样时刻”。2026-12-25
   已启用 `FIFO_CONFIG4.TMST_FSYNC_EN=1` + `TMST_WOM_CONFIG.TMST_RESOL=1`（16 µs/
-  tick）；`_parse()` 用批内原始时间戳的有符号 16 位差分重建每条样本的
+  tick）+ **IPREG TOP1 `0xA258` bit0=1**（硬件时间戳计数器使能，每次 start 重写，
+  掉电复位后必须恢复；直接 `0x58` 的 bit0 不是等价使能）；`_parse()` 用批内原始时间戳的有符号 16 位差分重建每条样本的
   `timestamp_ns`，并以读完成时刻 `now` 锚定最后一条；raw 全 0/非递增时回退 ODR
   等间隔锚定（`timestamp_fallback_batches`）。这样批内间隔来自传感器时钟，批边界
   仍带 host 读调度抖动，且 absolute 时间仍是 host 锚定；**不是曝光时刻**。
@@ -78,6 +79,27 @@ ICM-45686 --SPI0(mode0, /dev/spidev0.0)--> Pi 5 RP1 --(PCIe)--> spidev(userspace
   `read_duration_ms p50=0.578 p95=0.760 p99=1.463 max=8.952`；
   `spi_reads.fifo_data count=4585 p50=0.053 p95=0.326 p99=0.375 p99.9=0.608 max=4.807 ms`；
 - 4 MHz / 24 MHz 各 2 s 也通过（WHO_AM_I=0xE9、FIFO 全 0 错误）。
+
+### 2026-12-25 21:38 重启后时间戳回归与最终修复
+
+- 21:38 整机重启（接 INT1 后）复现 `sensor_timestamp` raw 全 0：8 MHz 2 s 共 6434
+  samples，`delta_raw p50=0/max=0`、`zero=6433`、`timestamp_fallback_batches=398`。
+- 根因：`FIFO_CONFIG4.TMST_FSYNC_EN` 与 `TMST_WOM_CONFIG.TMST_RESOL` 只决定“是否把
+  时间戳写进记录/刻度”，硬件时间戳计数器本身由 **IPREG TOP1 `0xA258` bit0** 使能；
+  该位掉电复位为 0。首轮修复（13:51/14:04）删掉了旧驱动的 `0xA258 |= 1`，当时因
+  芯片未掉电、该位仍为 1 而看起来正常；重启后复位为 0 就再次全 0。
+- 实测：直接 `SMC_CONTROL_0`（`0x58`）bit0 不是等价使能（`0x58=0x05` 时 raw 仍全 0）；
+  写 `0xA258 |= 1`（`0x61`）后 raw 立即递增。`0x58` 保持默认 `0x04`。
+- 修复：`_configure()` 每次 start 读-改-写 `0xA258 |= 0x01`；用“先写回
+  `0xA258=0x60` 模拟上电复位，再 start”验证恢复（`A258→0x61`，raw 递增）。
+- 修复后 8 MHz 10 s（`--period-ms 5 --stats`，`runs/imu/after_fix_8mhz_10s.json`）：
+  `samples=32158`、`rate=3215.35 Hz`、FIFO 全 0 错误、`max_fifo_count=46`、
+  `timestamp_fallback_batches=0`、`effective_ratio=1.0`、`delta_raw min/p50/max=19/20/20`、
+  `zero_delta_count=0`、`wrap_count=10`；`loop p50=4.999 p95=5.055 p99=6.949 max=20.74 ms`、
+  `read p50=0.674 p95=1.237 p99=4.472 max=20.723 ms`、
+  `spi_fifo_data p99=0.523 p99.9=4.335 max=11.506 ms`。
+- 尚未再次真实重启；下一次断电/重启后需确认 `A258=0x61` 且 `fallback=0`。5 次 1 s
+  探针 fallback 均为 0；刚恢复后的第一次 2 s 探针曾出现 1 次首启回退（之后未复现）。
 
 ### 负载与事务粒度（2026-12-25 补充，8 MHz / 3200 Hz）
 
@@ -113,7 +135,7 @@ ICM-45686 --SPI0(mode0, /dev/spidev0.0)--> Pi 5 RP1 --(PCIe)--> spidev(userspace
 | 溢出判定 | 读前 FIFO_COUNT ≥128 → `overflow_events`；>64 → `backlog_events` |
 | 线程（后续服务） | 独立 IMU 线程；`SCHED_FIFO` 高优先级 + 固定到一个核（如 core 3）；避免与相机采集/预览/解码抢同一核 |
 | 总线/DMA（上板后评估） | 若 SPI 耗时尾部大：先减少同 RP1→PCIe 的以太网/NVMe/USB 流量；再试 SPI DMA 并把 DMA/SPI 中断线程提优先级；拆小事务（降低 `max_fifo_records`） |
-| INT1（可选） | 接 Pin22/GPIO25 后可用 FIFO 水位中断；当前探针轮询 FIFO，INT1 不接也可跑 |
+| INT1（可选） | 2026-12-25 已接 Pin22/GPIO25；可用 FIFO 水位中断；当前探针/驱动仍轮询 FIFO，不依赖 INT1 |
 
 **注意**：
 - `imu_probe` 默认（`--period-ms 0`）是“有空就读”的不定周期循环，只适合快速
@@ -235,9 +257,10 @@ Host 侧负载。
 ## 6. 上板顺序与待办
 
 1. ~~按 [imu_pi5_wiring.png](../hardware/v6_imu_bar/imu_pi5_wiring.png) 断电接线，
-   启用 SPI0~~（2026-12-25 已完成：右排 1×6 杜邦线，INT1 未接；SPI0 已启用）。
+   启用 SPI0~~（2026-12-25 已完成：右排 1×6 杜邦线；INT1 也已接 Pin22/GPIO25，当前仍轮询；SPI0 已启用）。
 2. ~~4/8/24 MHz 探针与 FIFO/时间戳验证~~（2026-12-25 已完成：WHO_AM_I=0xE9，
-   8 MHz 10 s FIFO 0 错误，时间戳 `effective=1.0`、raw delta 19/20 tick、fallback=0）。
+   8 MHz 10 s FIFO 0 错误，时间戳 `effective=1.0`、raw delta 19/20 tick、fallback=0；
+   并修复掉电后 `0xA258` 时间戳使能复位导致 raw 全 0 的回归）。
 3. 静态 1 g、轴方向（丝印 X/Y/Z 与机体系，注意模块随托盘旋转 90° 且元件朝下）、
    零偏/温漂；记录 `sensor_timestamp` 增量与 `timestamp_ns`/相机偏移。
 4. 空闲/重载 `--stats --period-ms 5` 对比：重点看 `fifo.overflow_events`、

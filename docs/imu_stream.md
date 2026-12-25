@@ -37,6 +37,11 @@ JSON 统计摘要。`SIGINT`/`SIGTERM` 会优雅停止：`imu.stop()` + 关闭 Z
 （`linger=0`），然后打印摘要。退出码：0 正常停止；2 参数/配置/启动错误；
 1 运行期读取或发送错误。
 
+**启动顺序**：先绑定 ZMQ `PUB`，再 `imu.start()`。Pi 5 上创建 ZMQ context/socket
+约需 80 ms，而 2 KB FIFO 在 3200 Hz 下约 40 ms 就会填满；若先启动 IMU，首次
+`read()` 会看到 128 条满 FIFO 并误报一次启动 `overflow`。当前实现已按“先 bind、
+后 start”执行；绑定失败时不会启动传感器。
+
 ## 线上协议（v1）
 
 - ZMQ `PUB` socket，Pi `bind`（默认 `tcp://0.0.0.0:5561`，`--bind` 可改）；
@@ -160,6 +165,10 @@ odr_hz,rate_hz,stride,actual_hz,note
 - **真实硬件已验证**（lead 2026-12-25 复验）：
   `--backend icm45686 --spi-bus 0 --spi-cs 0 --speed-hz 8000000 --bind tcp://127.0.0.1:5561 --rate-hz 200 --duration-s 5`
   → 4.004 s 发布 805 条、201.034 Hz、Host 解析 0 坏消息。
+- **时间戳/启动回归复验**（2026-12-25 22:02，恢复 `0xA258` 后）：3 s `--rate-hz 200`
+  → `samples_read=9654`、`samples_published=604`、FIFO `overflow_events=0`、
+  `backlog_events=0`、`max_fifo_count=17`；`loop p50=5.058 p99=5.307 max=6.182 ms`。
+  10 s `imu_probe --period-ms 5 --stats` 见 `docs/imu.md`：`fallback=0`、raw delta 19/20 tick。
 - **仍待验证**：真实相机 30 fps 采集与 IMU 发布同时带载（IMU + 相机并发）下的
   稳定性、循环抖动与丢样；本仓库测试套件本身只用 synthetic/fake backend，
   不访问 SPI/GPIO/相机。

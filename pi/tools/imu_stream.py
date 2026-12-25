@@ -404,14 +404,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print(f"[imu_stream] {message}", file=sys.stderr, flush=True)
 
     try:
-        try:
-            plan.imu.start()
-        except (ImuError, OSError, ValueError, RuntimeError) as exc:
-            error = f"IMU 启动失败：{type(exc).__name__}: {exc}"
-            log(error)
-            exit_code = 2
-            stop_reason = "startup_error"
-            return exit_code
+        # Bind ZMQ before starting the sensor. Creating the PUB socket can take
+        # ~80 ms on this Pi; if the IMU were already filling its 128-record
+        # (40 ms) FIFO during that window, the very first read would see a full
+        # FIFO and report a spurious startup overflow.
         try:
             pub = ImuStreamPublisher(bind)
         except (ImuStreamError, OSError, RuntimeError) as exc:
@@ -421,6 +417,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             stop_reason = "startup_error"
             return exit_code
         endpoint = pub.endpoint
+        try:
+            plan.imu.start()
+        except (ImuError, OSError, ValueError, RuntimeError) as exc:
+            error = f"IMU 启动失败：{type(exc).__name__}: {exc}"
+            log(error)
+            exit_code = 2
+            stop_reason = "startup_error"
+            return exit_code
         log(
             f"backend={plan.backend} source={plan.source} odr_hz={plan.odr_hz:g} "
             f"rate_hz={plan.rate_hz:g} stride={plan.stride} "

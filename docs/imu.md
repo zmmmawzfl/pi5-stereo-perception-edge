@@ -37,12 +37,12 @@
 | SDA | **Pin 19** | GPIO10 / SPI0 MOSI | SPI 主机输出 |
 | AD0 | **Pin 21** | GPIO9 / SPI0 MISO | SPI 主机输入（I2C 模式下是地址选择） |
 | CS | **Pin 24** | GPIO8 / SPI0 CE0（`/dev/spidev0.0`） | 片选 |
-| INT1 | Pin 22（可选） | GPIO25 | 以后做 FIFO 水位中断；当前轮询 FIFO，不接也能跑 |
+| INT1 | Pin 22（可选） | GPIO25 | 2026-12-25 已接；当前驱动仍轮询 FIFO，未启用 GPIO 中断；接/不接均可运行 |
 | NC / INT2 / SCX / SDX / CLK_CTL | 不接 | — | 悬空；INT2=CLK_IN，SCX/SDX=扩展 I2C，CLK_CTL=时钟控制；当前轮询不用 |
 
 ![ICM-45686 12 针模块 → Raspberry Pi 5 GPIO 接线设计](../hardware/v6_imu_bar/imu_pi5_wiring.png)
 
-> 图是接线设计稿（2026-12-24）；2026-12-25 已按对应关系接实物验证（右排 6 针，INT1 未接），`WHO_AM_I=0xE9`、SPI0 与 FIFO 均正常。实物方向/丝印以模块和 Pi 板为准。
+> 图是接线设计稿（2026-12-24）；2026-12-25 已按对应关系接实物验证（右排 6 针；INT1 也已接 Pin 22/GPIO25，当前轮询驱动不依赖它），`WHO_AM_I=0xE9`、SPI0 与 FIFO 均正常。实物方向/丝印以模块和 Pi 板为准。
 
 > **注意**：卖家文字里可能写 VCC 5V / 3V3 二选一，但本模块实物丝印是 3V3 且无 VCC 焊盘；接 5 V 可能损坏芯片，按 3.3 V 接。探针只验证 SPI 轮询，不依赖 INT1/INT2。
 
@@ -73,7 +73,7 @@ ls -l /dev/spidev0.0
 
 ## 2026-12-25 首次上电验证
 
-接线：模块右排 6 针（3V3/GND/SCL/SDA/CS/AD0）用 1×6 母头杜邦线接 Pi 物理 Pin 1/6/23/19/21/24；INT1 未接。`vcgencmd get_throttled` = `0x0`，系统日志无 SPI 报错。
+接线：模块右排 6 针（3V3/GND/SCL/SDA/CS/AD0）用 1×6 母头杜邦线接 Pi 物理 Pin 1/6/23/19/21/24；INT1 也已接 Pin 22/GPIO25（GPIO25 为 input/pull-down；当前轮询驱动不使用中断，保留接线不影响 SPI）。`vcgencmd get_throttled` = `0x0`，系统日志无 SPI 报错。
 
 | 测试 | 结果 |
 |---|---|
@@ -82,15 +82,16 @@ ls -l /dev/spidev0.0
 | 8 MHz 10 s `--period-ms 5 --stats` | `samples=32151/10 s`，`rate=3214.89 Hz`；FIFO 全 0 错误，`max_fifo_count=28`，`backlog=0`；`loop_interval_ms p50=5.000 p95=5.011 p99=5.260 max=9.154`；`read_duration_ms p50=0.578 p95=0.760 p99=1.463 max=8.952`；`spi_fifo_data count=4585 p50=0.053 p95=0.326 p99=0.375 max=4.807 ms` |
 | 24 MHz 2 s | `samples=6427/2 s`，FIFO 全 0 错误，`max_fifo_count=41`，exit 0 |
 
-**FIFO 时间戳修复（2026-12-25）**：首轮实测发现 `sensor_timestamp` 原始增量恒为 0（`zero=32164/32165`）。根因是驱动只写了 IPREG `0xA258`（实际是 `SMC_CONTROL_0`，不是时间戳使能），没有设置 `FIFO_CONFIG4` 的 `TMST_FSYNC_EN`，按 datasheet 时间戳字段保持 `0x0000`。修复为：
+**FIFO 时间戳修复（2026-12-25，含上电复位回归）**：首轮实测发现 `sensor_timestamp` 原始增量恒为 0（`zero=32164/32165`）。完整根因有两层：
 
-- `FIFO_CONFIG4`（`0x22`）bit1 = 1：每个 16 字节 FIFO 记录插入硬件时间戳/FSYNC 字段；
-- `TMST_WOM_CONFIG`（`0x23`）bit5 = 1：分辨率 16 µs/tick（默认 1 µs，16 位回绕仅 65.5 ms；16 µs 回绕 1.048 s，覆盖 2 KB FIFO 的 40 ms 窗口）；
-- 驱动按批内原始时间戳差分重建 `timestamp_ns`（有符号 16 位差分自然处理回绕），最后一条样本用读完成时刻的 host `CLOCK_BOOTTIME` 锚定；若 raw 全 0 或非严格递增则回退 ODR 等间隔锚定并计 `timestamp_fallback_batches`。
+1. 需要 `FIFO_CONFIG4`（`0x22`）bit1 `TMST_FSYNC_EN=1` 才会把时间戳写入 16 字节记录；`TMST_WOM_CONFIG`（`0x23`）bit5 `TMST_RESOL=1` 把分辨率设为 16 µs/tick（默认 1 µs 时 16 位仅 65.5 ms 回绕；16 µs 为 1.048 s，覆盖 2 KB FIFO 的 40 ms 窗口）。
+2. 芯片的硬件时间戳计数器由 **IPREG TOP1 `0xA258` bit0** 使能；该位在掉电/重启后复位为 0。只写 `0x22/0x23` 时，短暂运行可能因之前写过的 `0xA258=1` 仍有效而正常；整机重启后会再次全 0。**不能**用直接地址 `SMC_CONTROL_0`（`0x58`）bit0 代替：实测 `0x58=0x05` 时 raw 仍全 0，写 `0xA258=0x61` 后立即恢复；`0x58` 保持默认 `0x04`。
 
-修复后 8 MHz 10 s 实测：`sensor_timestamp.effective_ratio=1.0`，`delta_raw min/p50/max=19/20/20`，`zero_delta_count=0`，`wrap_count=10`（1.048 s 回绕 10 次，符合 10 s），`timestamp_fallback_batches=0`；`sample_timestamp.host_span_ms=10000.273`，`max_gap_ms=2.794`，`gaps_over_1.5x_odr=37`（主要来自批边界 host 读调度抖动；批内 raw 间隔 19–20 tick 稳定）。
+最终驱动 `_configure()` 每次 start 都读-改-写 `0xA258 |= 0x01`，并保留 `0x22/0x23` 配置；`_parse()` 按批内原始时间戳有符号 16 位差分重建 `timestamp_ns`（自然处理 1.048 s 回绕），最后一条用读完成时刻的 host `CLOCK_BOOTTIME` 锚定；raw 全 0 或非严格递增时回退 ODR 等间隔锚定并计 `timestamp_fallback_batches`。
 
-日志：`/home/chenai/桌面/深度/imu_boot_probe.log`（4 MHz 开机探针）、`/home/chenai/桌面/深度/imu_probe_8mhz_stats_20261225.log`、`/home/chenai/桌面/深度/runs/imu_ts_fix_8mhz_10s.json`（修复后 10 s JSON）。临时开机探针服务已移除，配置备份保留。
+2026-12-25 21:38 整机重启后曾复现 raw 全 0；21:52 恢复 `0xA258` 写后，用“先写回 `0xA258=0x60` 模拟上电复位，再 start”验证：`A258` 变为 `0x61`，raw 时间戳立即递增。8 MHz 2 s 探针：`samples=6441/2 s`、FIFO 全 0 错误、`fallback=0`；5 次 1 s 复测 `fallback` 也均为 0（刚恢复后的第一次 2 s 探针曾出现 1 次首启回退，之后未复现，属首启首个小批回退，不影响稳态）。10 s `--period-ms 5 --stats`：`samples=32158/10 s`、`rate=3215.35 Hz`、FIFO 全 0 错误、`max_fifo_count=46`、`timestamp_fallback_batches=0`、`effective_ratio=1.0`、`delta_raw min/p50/max=19/20/20`、`zero_delta_count=0`、`wrap_count=10`；`loop_interval_ms p50=4.999 p95=5.055 p99=6.949 max=20.74`；`read_duration_ms p50=0.674 p95=1.237 p99=4.472 max=20.723`；`spi_fifo_data p99=0.523 p99.9=4.335 max=11.506 ms`；`sample_timestamp host_span_ms=10003.137`、`max_gap_ms=4.342`、`gaps_over_1.5x_odr=62`（主要为批边界 host 读调度抖动；批内 raw 间隔 19–20 tick 稳定）。本次尚未再重启，**下一次真实断电/重启后仍需确认 `A258=0x61` 且 `fallback=0`**。
+
+日志：`/home/chenai/桌面/深度/imu_boot_probe.log`（4 MHz 开机探针）、`/home/chenai/桌面/深度/imu_probe_8mhz_stats_20261225.log`、`/home/chenai/桌面/深度/runs/imu_ts_fix_8mhz_10s.json`（首次修复 10 s）、`/home/chenai/桌面/深度/runs/imu/after_fix_8mhz_10s.json`（恢复 `0xA258` 后 10 s）。临时开机探针服务已移除，配置备份保留。
 
 结论：接线/供电/SPI0/WHO_AM_I/FIFO/硬件时间戳读取正常；4/8/24 MHz 均可读。**尚未做轴映射/零偏/温漂/相机-IMU 时间对齐标定，也未接入 VIO/导航。**
 
@@ -150,8 +151,10 @@ imu:
 配置时会显式写 `INTF_CONFIG0`（`0x2C=0x40`）：FIFO 计数按记录而不是字节，
 传感器字段按小端解析；这两点与驱动里的 16 字节记录格式一致。时间戳配置为
 `FIFO_CONFIG4`（`0x22`）bit1 `TMST_FSYNC_EN=1`（插入 16 位时间戳字段）+
-`TMST_WOM_CONFIG`（`0x23`）bit5 `TMST_RESOL=1`（16 µs/tick）；未开启时时间戳
-字段恒为 `0x0000`（不要写 `0xA258`，它是 `SMC_CONTROL_0`）。
+`TMST_WOM_CONFIG`（`0x23`）bit5 `TMST_RESOL=1`（16 µs/tick）+ **IPREG TOP1
+`0xA258` bit0=1**（硬件时间戳使能；每次 start 重写，掉电复位后必须恢复）。
+直接地址 `SMC_CONTROL_0`（`0x58`）的 bit0 不是等价使能；只写 `0x58=0x05`
+时时间戳字段仍为 `0x0000`。
 
 ## 还没做
 

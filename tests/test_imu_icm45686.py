@@ -74,9 +74,20 @@ class Icm45686Test(unittest.TestCase):
         # Per-packet hardware timestamp enable + 16 us resolution.
         self.assertEqual(transport.regs[REG_FIFO_CONFIG4] & 0x02, 0x02)
         self.assertEqual(transport.regs[REG_TMST_WOM_CONFIG] & 0x20, 0x20)
-        # 0xA258 is SMC_CONTROL_0, not the FIFO timestamp enable; must not be
-        # touched by the driver.
-        self.assertEqual(transport.bank_writes, [])
+        # IPREG TOP1 0xA258 bit0 is the hardware timestamp enable; the direct
+        # SMC_CONTROL_0 (0x58) bit0 is not equivalent. Hardware needs this bit
+        # restored after every power cycle.
+        self.assertEqual(transport.bank_writes, [(0xA258, 0x01)])
+
+    def test_timestamp_enable_preserves_other_ipreg_bits(self):
+        transport = FakeTransport()
+        transport.banks[0xA258] = 0x60
+        imu = Icm45686(transport, Icm45686Config(odr_hz=3200))
+        imu.start()
+        self.assertEqual(transport.banks[0xA258], 0x61)
+        self.assertEqual(transport.bank_writes, [(0xA258, 0x61)])
+        # The direct SMC_CONTROL_0 register is not repurposed as a substitute.
+        self.assertNotIn(0x58, transport.regs)
 
     def test_wrong_who_am_i_fails(self):
         transport = FakeTransport(who=0x00)
