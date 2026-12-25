@@ -50,6 +50,20 @@ def _pick_metadata(meta: Dict[str, Any]) -> Dict[str, Any]:
     return {k: meta.get(k) for k in keys if k in meta}
 
 
+def _owned_capture_array(req: Any) -> np.ndarray:
+    """取 request 的 main 数组，避免重复拷贝。
+
+    picamera2 的 ``CompletedRequest.make_array`` 已经返回独立拷贝（连续时
+    ``np.copy``，非连续时 ``np.ascontiguousarray``）；旧代码再 ``.copy()`` 一次
+    是纯冗余（真机 640x480 约 0.29 ms/帧）。这里仅在遇到不拥有数据/非连续的
+    实现时补一次拷贝，保持 request.release() 后帧数据安全且 C 连续。
+    """
+    image = req.make_array("main")
+    if not image.flags.owndata or not image.flags.c_contiguous:
+        image = image.copy()
+    return image
+
+
 @dataclass
 class _Frame:
     image: np.ndarray
@@ -272,7 +286,7 @@ class Picamera2Backend:
                 req = cam.capture_request()
                 req_done = _boot_ns()
                 try:
-                    image = req.make_array("main").copy()
+                    image = _owned_capture_array(req)
                     metadata = req.get_metadata()
                     ts_ns = int(metadata["SensorTimestamp"])
                 finally:
@@ -402,7 +416,7 @@ class Picamera2Backend:
         req_l = self._left.capture_request()
         req_done_l = _boot_ns()
         try:
-            left = req_l.make_array("main").copy()
+            left = _owned_capture_array(req_l)
             meta_l = req_l.get_metadata()
             ts_l = int(meta_l["SensorTimestamp"])
         finally:
@@ -413,7 +427,7 @@ class Picamera2Backend:
         req_r = self._right.capture_request()
         req_done_r = _boot_ns()
         try:
-            right = req_r.make_array("main").copy()
+            right = _owned_capture_array(req_r)
             meta_r = req_r.get_metadata()
             ts_r = int(meta_r["SensorTimestamp"])
         finally:
