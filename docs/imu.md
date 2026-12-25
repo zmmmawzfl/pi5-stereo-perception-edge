@@ -1,8 +1,10 @@
 # IMU 接口（ICM-45686）
 
-这一层只定义 IMU 数据接口、SPI 传输和一个可运行的探针；还没有接进
-`pi.service` 的采集线程，也没有做 VIO、时间对齐或标定。默认 `imu.enabled=false`，
-不启动任何 IMU 线程，现有双目行为不变。
+这一层定义 IMU 数据接口、SPI 传输和一个可运行的探针。2026-12-25 已完成首次
+上电验证：4/8/24 MHz 均可读，8 MHz 连续 10 s FIFO 零错误，FIFO 硬件时间戳已
+启用并换算为 `timestamp_ns`。尚未接进 `pi.service` 的采集线程，也没有做 VIO、
+相机-IMU 时间对齐或标定。默认 `imu.enabled=false`，不启动任何 IMU 线程，现有
+双目行为不变。
 
 ## 数据接口
 
@@ -10,9 +12,11 @@
 
 - 加速度：m/s²，机体系 x 前、y 左、z 上；
 - 角速度：rad/s，同一机体系；
-- `timestamp_ns`：Pi 读到该批数据的时间；
-- `sensor_timestamp`：芯片 FIFO 里的原始 16 位时间戳，只用于相对排序/诊断，
-  目前没有换算成纳秒。
+- `timestamp_ns`：由 FIFO 硬件时间戳（16 µs/tick）按批内差分重建，并以读完成
+  时刻的 host `CLOCK_BOOTTIME` 锚定最后一条样本；不是曝光/采样时刻的绝对标定值，
+  批与批之间的交界会带少量读取调度抖动（见 [imu_timing.md](imu_timing.md)）。
+- `sensor_timestamp`：芯片 FIFO 里的原始 16 位时间戳（16 µs/tick，65536 拍回绕
+  约 1.048 s），保留用于诊断/校验；`timestamp_ns` 已由它重建。
 
 `pi/imu/base.py` 定义 `ImuSample`、`ImuInfo` 和 `ImuBackend` 协议；
 `pi/imu/synthetic.py` 是离线用的静止 1 g 源。
@@ -37,7 +41,7 @@
 
 ![ICM-45686 12 针模块 → Raspberry Pi 5 GPIO 接线设计](../hardware/v6_imu_bar/imu_pi5_wiring.png)
 
-> 图是接线设计稿（2026-12-24），尚未接实物验证；画的是逻辑映射与物理 Pin 号，实物方向/丝印以模块和 Pi 板为准。
+> 图是接线设计稿（2026-12-24）；2026-12-25 已按对应关系接实物验证（右排 6 针，INT1 未接），`WHO_AM_I=0xE9`、SPI0 与 FIFO 均正常。实物方向/丝印以模块和 Pi 板为准。
 
 > **注意**：卖家文字里可能写 VCC 5V / 3V3 二选一，但本模块实物丝印是 3V3 且无 VCC 焊盘；接 5 V 可能损坏芯片，按 3.3 V 接。探针只验证 SPI 轮询，不依赖 INT1/INT2。
 
@@ -52,7 +56,7 @@
 - 排母/杜邦线做应力释放，避免拉弯排针或压到相机 FPC；v6.2 托盘只托板边 1.2mm，板下净空 3.0mm、定位台顶 z=9.9（板底下方 1.1mm）给焊点/元件留空，短针落入深 4.0mm 盲孔；长针 6mm 朝上不要压到相机 FPC。模块在托盘中随固定部分旋转 90°，两螺钉 x=±9.75 连线沿 X，与两相机连线（基线80）平行。
 - 只焊内侧圆孔 2×6 排针（长端 6mm 朝上、短端约 3.2mm）；外圈邮票孔、NC/INT2/SCX/SDX/CLK_CTL 悬空。
 
-先启用 SPI0（当前 2026-12-24 检查：`/boot/firmware/config.txt` 里的 `#dtparam=spi=on` 还是注释状态，`dtoverlay=nospi10` 只禁用 spi10、不影响 SPI0；`/dev/spidev*` 尚未生成）：
+先启用 SPI0（**2026-12-25 已在本机启用**：`/boot/firmware/config.txt` 的 `dtparam=spi=on` 已取消注释，备份 `/boot/firmware/config.txt.bak-20261225-1342`；重启后 `/dev/spidev0.0`、`/dev/spidev0.1` 已生成；`dtoverlay=nospi10` 只禁用 spi10、不影响 SPI0）：
 
 ```bash
 sudo cp /boot/firmware/config.txt /boot/firmware/config.txt.bak-$(date +%F-%H%M)
@@ -65,6 +69,29 @@ ls -l /dev/spidev0.0
 ```
 
 也可以用 `sudo raspi-config`（Interface Options -> SPI -> Yes）达到同一效果；改完必须重启。SPI 用 mode 0：先 4 MHz 确认 WHO_AM_I/FIFO，再 8 MHz，稳定后再试 24 MHz。
+
+## 2026-12-25 首次上电验证
+
+接线：模块右排 6 针（3V3/GND/SCL/SDA/CS/AD0）用 1×6 母头杜邦线接 Pi 物理 Pin 1/6/23/19/21/24；INT1 未接。`vcgencmd get_throttled` = `0x0`，系统日志无 SPI 报错。
+
+| 测试 | 结果 |
+|---|---|
+| 4 MHz 开机自动探针 | `WHO_AM_I=0xE9`，`samples=6426/2 s`；FIFO backlog/overflow/header/short/truncated 全 0，`max_fifo_count=22`；`PROBE_EXIT=0` |
+| 8 MHz 2 s | `samples=6433/2 s`，FIFO 全 0 错误，`max_fifo_count=54`，exit 0 |
+| 8 MHz 10 s `--period-ms 5 --stats` | `samples=32151/10 s`，`rate=3214.89 Hz`；FIFO 全 0 错误，`max_fifo_count=28`，`backlog=0`；`loop_interval_ms p50=5.000 p95=5.011 p99=5.260 max=9.154`；`read_duration_ms p50=0.578 p95=0.760 p99=1.463 max=8.952`；`spi_fifo_data count=4585 p50=0.053 p95=0.326 p99=0.375 max=4.807 ms` |
+| 24 MHz 2 s | `samples=6427/2 s`，FIFO 全 0 错误，`max_fifo_count=41`，exit 0 |
+
+**FIFO 时间戳修复（2026-12-25）**：首轮实测发现 `sensor_timestamp` 原始增量恒为 0（`zero=32164/32165`）。根因是驱动只写了 IPREG `0xA258`（实际是 `SMC_CONTROL_0`，不是时间戳使能），没有设置 `FIFO_CONFIG4` 的 `TMST_FSYNC_EN`，按 datasheet 时间戳字段保持 `0x0000`。修复为：
+
+- `FIFO_CONFIG4`（`0x22`）bit1 = 1：每个 16 字节 FIFO 记录插入硬件时间戳/FSYNC 字段；
+- `TMST_WOM_CONFIG`（`0x23`）bit5 = 1：分辨率 16 µs/tick（默认 1 µs，16 位回绕仅 65.5 ms；16 µs 回绕 1.048 s，覆盖 2 KB FIFO 的 40 ms 窗口）；
+- 驱动按批内原始时间戳差分重建 `timestamp_ns`（有符号 16 位差分自然处理回绕），最后一条样本用读完成时刻的 host `CLOCK_BOOTTIME` 锚定；若 raw 全 0 或非严格递增则回退 ODR 等间隔锚定并计 `timestamp_fallback_batches`。
+
+修复后 8 MHz 10 s 实测：`sensor_timestamp.effective_ratio=1.0`，`delta_raw min/p50/max=19/20/20`，`zero_delta_count=0`，`wrap_count=10`（1.048 s 回绕 10 次，符合 10 s），`timestamp_fallback_batches=0`；`sample_timestamp.host_span_ms=10000.273`，`max_gap_ms=2.794`，`gaps_over_1.5x_odr=37`（主要来自批边界 host 读调度抖动；批内 raw 间隔 19–20 tick 稳定）。
+
+日志：`/home/chenai/桌面/深度/imu_boot_probe.log`（4 MHz 开机探针）、`/home/chenai/桌面/深度/imu_probe_8mhz_stats_20261225.log`、`/home/chenai/桌面/深度/runs/imu_ts_fix_8mhz_10s.json`（修复后 10 s JSON）。临时开机探针服务已移除，配置备份保留。
+
+结论：接线/供电/SPI0/WHO_AM_I/FIFO/硬件时间戳读取正常；4/8/24 MHz 均可读。**尚未做轴映射/零偏/温漂/相机-IMU 时间对齐标定，也未接入 VIO/导航。**
 
 ## 探针
 
@@ -120,15 +147,20 @@ imu:
 事务过长。
 
 配置时会显式写 `INTF_CONFIG0`（`0x2C=0x40`）：FIFO 计数按记录而不是字节，
-传感器字段按小端解析；这两点与驱动里的 16 字节记录格式一致。
+传感器字段按小端解析；这两点与驱动里的 16 字节记录格式一致。时间戳配置为
+`FIFO_CONFIG4`（`0x22`）bit1 `TMST_FSYNC_EN=1`（插入 16 位时间戳字段）+
+`TMST_WOM_CONFIG`（`0x23`）bit5 `TMST_RESOL=1`（16 µs/tick）；未开启时时间戳
+字段恒为 `0x0000`（不要写 `0xA258`，它是 `SMC_CONTROL_0`）。
 
 ## 还没做
 
-- 没有把 IMU 样本发布到 ROS，也没有和图像做时间对齐；当前 `timestamp_ns` 以
-  `CLOCK_BOOTTIME` 主机时间（与相机 `SensorTimestamp` 同域）从读完成时刻按 ODR
-  锚定，**不是曝光时刻**；FIFO 原始时间戳只存 `sensor_timestamp`，尚未换算成 ns。
-  详见 [imu_timing.md](imu_timing.md)（含 FIFO/SPI 事务实测方法与“先测再决定是否 RT”的决策路径）。
+- 没有把 IMU 样本发布到 ROS，也没有和图像做时间对齐；当前 `timestamp_ns` 由 FIFO
+  16 位硬件时间戳（16 µs/tick）按批内差分重建，并以读完成时刻的 `CLOCK_BOOTTIME`
+  锚定最后一条样本（与相机 `SensorTimestamp` 同域，但**不是曝光时刻**）；批边界
+  有读取调度抖动，尚未做相机-IMU 偏移/漂移标定。详见 [imu_timing.md](imu_timing.md)
+  （含 FIFO/SPI 事务实测方法与“先测再决定是否 RT”的决策路径）。
 - 没有陀螺零偏、轴对齐、温漂、安装旋转标定；这些要等模块固定到 v6.2 托盘/底盘后再做。**模块在 v6.2 托盘中已随固定部分旋转 90°**：IMU 的 X/Y 轴相对相机也转 90°（Z 轴不变），装好后必须按实物丝印记录轴方向并重新标定，不要假定与机体系一致。
 - 没有 VIO/IMU 融合；OpenVINS/VINS-Fusion 需要连续图像、IMU 和相机-IMU 外参。
-- ICM-45686 的寄存器序列参考公开 ArduPilot 驱动，**尚未在本项目硬件上验证**；
-  第一次上机只做探针和静态 1 g 检查，不要直接接 VIO。
+- ICM-45686 的 WHO_AM_I、FIFO 头、8 MHz 连续读取与硬件时间戳已在本机验证；
+  轴方向（模块随 v6.2 托盘旋转 90°，且元件朝下时 Z 轴方向需实测确认）、零偏、
+  温漂和安装外参尚未标定，不要直接接 VIO/控制。

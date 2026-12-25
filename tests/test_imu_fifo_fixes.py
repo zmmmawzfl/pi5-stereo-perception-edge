@@ -18,11 +18,13 @@ from pi.imu.icm45686 import (
 
 
 def _record(header=0x68, ax=0, ay=0, az=0, gx=0, gy=0, gz=0, temp=0, ts=0):
-    return struct.pack("<B6hbh", header, ax, ay, az, gx, gy, gz, temp, ts)
+    return struct.pack("<B6hbH", header, ax, ay, az, gx, gy, gz, temp, ts)
 
 
 def _records(n, header=0x68):
-    return b"".join(_record(header=header, ax=i, ts=i & 0xFFFF) for i in range(n))
+    # ts=0 exercises the ODR fallback path; raw-timestamp reconstruction is
+    # covered in tests/test_imu_icm45686.py.
+    return b"".join(_record(header=header, ax=i, ts=0) for i in range(n))
 
 
 class FakeTransport:
@@ -111,6 +113,7 @@ class IcmFifoFixTest(unittest.TestCase):
         self.assertEqual(samples[-1].timestamp_ns, 10_000_000_000)
         diffs = {b.timestamp_ns - a.timestamp_ns for a, b in zip(samples, samples[1:])}
         self.assertEqual(diffs, {period})
+        self.assertEqual(imu.timestamp_fallback_batches, 1)
         self.assertEqual([w for w in caught if issubclass(w.category, RuntimeWarning)], [])
 
     def test_overflow_emits_warning_and_drains_all(self):

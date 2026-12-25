@@ -400,7 +400,8 @@ def main(argv=None) -> int:
     info = imu.info()
     fifo_stats = {}
     for key in ("backlog_events", "max_backlog_records", "overflow_events",
-                "header_errors", "short_reads", "truncated_reads", "max_fifo_count"):
+                "header_errors", "short_reads", "truncated_reads", "max_fifo_count",
+                "timestamp_fallback_batches"):
         if hasattr(imu, key):
             fifo_stats[key] = getattr(imu, key)
     timing = None

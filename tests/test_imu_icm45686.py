@@ -9,14 +9,16 @@ from pi.imu.icm45686 import (
     REG_ACCEL_CONFIG0,
     REG_FIFO_CONFIG0,
     REG_FIFO_CONFIG3,
+    REG_FIFO_CONFIG4,
     REG_GYRO_CONFIG0,
     REG_INTF_CONFIG0,
     REG_PWR_MGMT0,
+    REG_TMST_WOM_CONFIG,
 )
 
 
 def _record(header=0x68, ax=0, ay=0, az=0, gx=0, gy=0, gz=0, temp=0, ts=0):
-    return struct.pack("<B6hbh", header, ax, ay, az, gx, gy, gz, temp, ts)
+    return struct.pack("<B6hbH", header, ax, ay, az, gx, gy, gz, temp, ts)
 
 
 class FakeTransport:
@@ -25,6 +27,7 @@ class FakeTransport:
         self.fifo = bytearray(fifo)
         self.regs = {}
         self.banks = {0xA258: 0}
+        self.bank_writes = []
         self.read_calls = []
         self.closed = False
 
@@ -50,6 +53,7 @@ class FakeTransport:
 
     def write_bank(self, address, value):
         self.banks[address] = value
+        self.bank_writes.append((address, value))
 
     def close(self):
         self.closed = True
@@ -67,7 +71,12 @@ class Icm45686Test(unittest.TestCase):
         self.assertEqual(transport.regs[REG_FIFO_CONFIG3], 0x07)
         self.assertEqual(transport.regs[REG_FIFO_CONFIG0], 0x87)
         self.assertEqual(transport.regs[REG_INTF_CONFIG0], 0x40)
-        self.assertEqual(transport.banks[0xA258], 1)
+        # Per-packet hardware timestamp enable + 16 us resolution.
+        self.assertEqual(transport.regs[REG_FIFO_CONFIG4] & 0x02, 0x02)
+        self.assertEqual(transport.regs[REG_TMST_WOM_CONFIG] & 0x20, 0x20)
+        # 0xA258 is SMC_CONTROL_0, not the FIFO timestamp enable; must not be
+        # touched by the driver.
+        self.assertEqual(transport.bank_writes, [])
 
     def test_wrong_who_am_i_fails(self):
         transport = FakeTransport(who=0x00)
@@ -76,8 +85,9 @@ class Icm45686Test(unittest.TestCase):
         self.assertTrue(transport.closed)
 
     def test_parse_scales_and_timestamps(self):
-        records = _record(ax=1000, az=2000, gx=100, temp=10, ts=123) + \
-                  _record(ax=-1000, gz=-2000, gy=-100, temp=-10, ts=124)
+        # 3200 Hz -> 312.5 us/sample; at 16 us/tick that is 19/20 ticks.
+        records = _record(ax=1000, az=2000, gx=100, temp=10, ts=1000) + \
+                  _record(ax=-1000, gz=-2000, gy=-100, temp=-10, ts=1020)
         transport = FakeTransport(fifo=records)
         imu = Icm45686(transport, Icm45686Config(odr_hz=3200),
                        clock_ns=lambda: 1_000_000_000)
@@ -87,10 +97,57 @@ class Icm45686Test(unittest.TestCase):
         self.assertAlmostEqual(samples[0].accel_mps2[0], 1000 * 9.80665 * 32 / 32768)
         self.assertAlmostEqual(samples[0].gyro_rad_s[0], 100 * 3.141592653589793 / 180 * 4000 / 32768)
         self.assertEqual(samples[0].temperature_c, 30.0)
-        self.assertEqual(samples[0].sensor_timestamp, 123)
+        self.assertEqual(samples[0].sensor_timestamp, 1000)
+        self.assertEqual(samples[1].sensor_timestamp, 1020)
         self.assertEqual(samples[0].seq, 0)
-        self.assertEqual(samples[0].timestamp_ns, 1_000_000_000 - 312_500)
+        self.assertEqual(samples[0].timestamp_ns, 1_000_000_000 - 20 * 16_000)
         self.assertEqual(samples[1].timestamp_ns, 1_000_000_000)
+
+    def test_zero_raw_timestamps_fall_back_to_odr(self):
+        records = _record(ax=1, ts=0) + _record(ax=2, ts=0)
+        imu = Icm45686(FakeTransport(fifo=records), Icm45686Config(odr_hz=3200),
+                       clock_ns=lambda: 1_000_000_000)
+        imu.start()
+        samples = imu.read()
+        self.assertEqual([s.timestamp_ns for s in samples],
+                         [1_000_000_000 - 312_500, 1_000_000_000])
+        self.assertEqual(imu.timestamp_fallback_batches, 1)
+
+    def test_raw_timestamp_wrap_and_dropped_sample_gap(self):
+        # Wrap: 0xFFEC -> 0x0000 -> 0x0014.  The middle sample is one nominal
+        # period before the last; the first is one nominal period before that.
+        records = _record(ax=1, ts=0xFFEC) + _record(ax=2, ts=0x0000) + \
+                  _record(ax=3, ts=0x0014)
+        imu = Icm45686(FakeTransport(fifo=records), Icm45686Config(odr_hz=3200),
+                       clock_ns=lambda: 2_000_000_000)
+        imu.start()
+        samples = imu.read()
+        self.assertEqual([s.timestamp_ns for s in samples],
+                         [2_000_000_000 - 40 * 16_000,
+                          2_000_000_000 - 20 * 16_000,
+                          2_000_000_000])
+        self.assertEqual(imu.timestamp_fallback_batches, 0)
+
+        # A dropped record shows up as a larger raw delta (2 periods here).
+        records = _record(ts=1000) + _record(ts=1020) + _record(ts=1060)
+        imu = Icm45686(FakeTransport(fifo=records), Icm45686Config(odr_hz=3200),
+                       clock_ns=lambda: 3_000_000_000)
+        imu.start()
+        samples = imu.read()
+        self.assertEqual([s.timestamp_ns for s in samples],
+                         [3_000_000_000 - 60 * 16_000,
+                          3_000_000_000 - 40 * 16_000,
+                          3_000_000_000])
+
+    def test_non_monotonic_raw_timestamps_fall_back(self):
+        records = _record(ts=500) + _record(ts=480)
+        imu = Icm45686(FakeTransport(fifo=records), Icm45686Config(odr_hz=3200),
+                       clock_ns=lambda: 4_000_000_000)
+        imu.start()
+        samples = imu.read()
+        self.assertEqual([s.timestamp_ns for s in samples],
+                         [4_000_000_000 - 312_500, 4_000_000_000])
+        self.assertEqual(imu.timestamp_fallback_batches, 1)
 
     def test_bad_fifo_header_is_rejected(self):
         transport = FakeTransport(fifo=_record(header=0x00))

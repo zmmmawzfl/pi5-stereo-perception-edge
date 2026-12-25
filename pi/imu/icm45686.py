@@ -2,11 +2,13 @@
 
 This is the hardware-facing layer, not a full VIO/calibration driver.  It
 uses the 16-bit FIFO record format (header + accel + gyro + temperature +
-timestamp), enables the sensor timestamp field, and returns SI samples.
+timestamp), enables the per-packet hardware timestamp field, and returns SI
+samples whose ``timestamp_ns`` are reconstructed from those raw timestamps.
 
-The register sequence is based on the public ArduPilot Invensensev3 driver;
-it has not been validated on this project's board yet.  Treat the first
-hardware run as a probe: check WHO_AM_I, then FIFO headers, then axes/signs.
+The register sequence was validated on the Pi 5 + ICM-45686 module on
+2026-12-25: WHO_AM_I=0xE9, FIFO headers 0x68, FIFO timestamp increments at
+3200 Hz with 16 us resolution.  Axes/signs and bias still need a dedicated
+static/mounting calibration before VIO or control use.
 """
 from __future__ import annotations
 
@@ -28,6 +30,8 @@ REG_GYRO_CONFIG0 = 0x1C
 REG_FIFO_CONFIG0 = 0x1D
 REG_FIFO_CONFIG2 = 0x20
 REG_FIFO_CONFIG3 = 0x21
+REG_FIFO_CONFIG4 = 0x22
+REG_TMST_WOM_CONFIG = 0x23
 REG_FIFO_COUNTH = 0x12
 REG_FIFO_DATA = 0x14
 REG_INTF_CONFIG0 = 0x2C
@@ -36,7 +40,15 @@ REG_IREG_ADDRH = 0x7C
 REG_IREG_DATA = 0x7E
 
 FIFO_RECORD_SIZE = 16
-FIFO_HEADER = 0x68  # accel + gyro + timestamp field
+FIFO_HEADER = 0x68  # accel + gyro + temperature + timestamp field
+# FIFO_CONFIG4 (0x22) bit1 FIFO_TMST_FSYNC_EN: 0 keeps the timestamp field
+# 0x0000; 1 inserts the per-packet hardware timestamp/FSYNC data.
+FIFO_CONFIG4_TMST_FSYNC_EN = 0x02
+# TMST_WOM_CONFIG (0x23) bit5 TMST_RESOL: 0 = 1 us/tick, 1 = 16 us/tick.
+# 16 us gives a 1.048 s 16-bit wrap (vs 65.5 ms), enough to decode a drained
+# FIFO batch unambiguously even with a 128-record backlog.
+TMST_WOM_CONFIG_RESOL_16US = 0x20
+FIFO_TIMESTAMP_RESOLUTION_NS = 16_000
 INTF_CONFIG0_VALUE = 0x40  # FIFO count in records, sensor data little-endian
 # 2 KB FIFO at 16 B/record; config allows at most 128 records per batch.
 FIFO_CAPACITY_RECORDS = 128
@@ -183,6 +195,9 @@ class Icm45686:
         self.short_reads = 0
         self.truncated_reads = 0
         self.max_fifo_count = 0
+        # Number of batches whose raw timestamps were unusable (e.g. all zero
+        # when timestamp insertion is off); those fall back to ODR anchoring.
+        self.timestamp_fallback_batches = 0
 
     @classmethod
     def open_spi(cls, bus: int = 0, cs: int = 0, speed_hz: int = 8_000_000,
@@ -226,8 +241,17 @@ class Icm45686:
         # Make the parser assumptions explicit: 16-byte records, little-endian
         # sensor fields, FIFO count in records (not bytes).
         t.write_reg(REG_INTF_CONFIG0, INTF_CONFIG0_VALUE)
-        # Enable the FIFO timestamp field (IPREG TOP1 0xA258 bit 0).
-        t.write_bank(0xA258, t.read_bank(0xA258) | 0x01)
+        # Enable per-packet timestamp/FSYNC insertion and 16 us resolution.
+        # Without FIFO_CONFIG4.TMST_FSYNC_EN the timestamp bytes in each
+        # 16-byte record stay 0x0000 (observed on hardware before this fix).
+        t.write_reg(
+            REG_FIFO_CONFIG4,
+            t.read_regs(REG_FIFO_CONFIG4, 1)[0] | FIFO_CONFIG4_TMST_FSYNC_EN,
+        )
+        t.write_reg(
+            REG_TMST_WOM_CONFIG,
+            t.read_regs(REG_TMST_WOM_CONFIG, 1)[0] | TMST_WOM_CONFIG_RESOL_16US,
+        )
         # Accel + gyro + FIFO interface; 2 KB FIFO, stop on full.
         t.write_reg(REG_FIFO_CONFIG3, 0x07)
         t.write_reg(REG_FIFO_CONFIG0, 0x87)
@@ -242,7 +266,9 @@ class Icm45686:
             odr_hz=float(self.config.odr_hz),
             accel_range_g=float(self.config.accel_range_g),
             gyro_range_dps=float(self.config.gyro_range_dps),
-            timestamp_source="host CLOCK_BOOTTIME + raw_sensor_timestamp",
+            timestamp_source=(
+                "ICM-45686 FIFO timestamp (16 us) anchored to host CLOCK_BOOTTIME"
+            ),
         )
 
     def read(self) -> List[ImuSample]:
@@ -337,21 +363,26 @@ class Icm45686:
             )
         now = self._clock_ns()
         period_ns = int(round(1_000_000_000.0 / self.config.odr_hz))
-        out: List[ImuSample] = []
-        seq = self._seq
+        raw_timestamps: List[int] = []
+        rows = []
         for i in range(n):
             rec = data[i * FIFO_RECORD_SIZE:(i + 1) * FIFO_RECORD_SIZE]
             if (rec[0] & 0xFC) != FIFO_HEADER:
                 self.header_errors += 1
                 self._flush_fifo()
                 raise ImuError(f"ICM-45686 FIFO header 0x{rec[0]:02X}，期望 0x{FIFO_HEADER:02X}")
-            ax, ay, az, gx, gy, gz = struct.unpack_from("<6h", rec, 1)
-            temp_raw = struct.unpack_from("<b", rec, 13)[0]
-            sensor_ts = struct.unpack_from("<H", rec, 14)[0]
-            ts = now - (n - 1 - i) * period_ns
+            rows.append(struct.unpack_from("<6h", rec, 1) + (
+                struct.unpack_from("<b", rec, 13)[0],
+            ))
+            raw_timestamps.append(struct.unpack_from("<H", rec, 14)[0])
+        timestamps = self._reconstruct_timestamps(raw_timestamps, now, period_ns)
+        out: List[ImuSample] = []
+        seq = self._seq
+        for i, (ax, ay, az, gx, gy, gz, temp_raw) in enumerate(rows):
+            sensor_ts = raw_timestamps[i]
             out.append(
                 ImuSample(
-                    timestamp_ns=ts,
+                    timestamp_ns=timestamps[i],
                     accel_mps2=(
                         ax * self.config.accel_scale_mps2,
                         ay * self.config.accel_scale_mps2,
@@ -370,6 +401,38 @@ class Icm45686:
             seq += 1
         self._seq = seq
         return out
+
+    def _reconstruct_timestamps(self, raw: List[int], now: int, period_ns: int) -> List[int]:
+        """把 FIFO 原始 16 位时间戳换算成 ns，并以读完成时刻锚定最后一条样本。
+
+        典型路径：原始时间戳单调递增、每拍 16 us；用有符号 16 位差分可自然
+        处理回绕（16 bit @ 16 us = 1.048 s，远大于 2 KB FIFO 的 40 ms 窗口）。
+        若 raw 全 0（timestamp 未启用/老固件）或差分不是严格递增，则退回
+        旧行为：按 ODR 周期从 ``now`` 向前等间隔锚定，并计入 fallback 计数。
+        """
+        n = len(raw)
+        if n == 0:
+            return []
+        fallback = [now - (n - 1 - i) * period_ns for i in range(n)]
+        if not any(raw):
+            self.timestamp_fallback_batches += 1
+            return fallback
+        # Validate strict forward progress across the batch (wrap-aware).
+        for a, b in zip(raw, raw[1:]):
+            delta = (b - a) & 0xFFFF
+            if delta >= 0x8000:
+                delta -= 0x10000
+            if delta <= 0:
+                self.timestamp_fallback_batches += 1
+                return fallback
+        last = raw[-1]
+        timestamps: List[int] = []
+        for value in raw:
+            delta = (value - last) & 0xFFFF
+            if delta >= 0x8000:
+                delta -= 0x10000
+            timestamps.append(now + delta * FIFO_TIMESTAMP_RESOLUTION_NS)
+        return timestamps
 
     def stop(self) -> None:
         if self._closed:
