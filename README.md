@@ -11,7 +11,7 @@
 - 1640×1232 全视场 2×2 合并；默认由 ISP 直接输出 640×480，Python 不再 resize；
 - JPEG 编码 + ZMQ 发布；
 - 可选手动曝光/增益，关闭 AE 后用于真值验收和弱纹理 A/B；
-- 可选 IMU 接口（ICM-45686 SPI 探针、Pi 5 GPIO 接线/时序设计、`--stats` 抖动测量；默认关闭，未接 VIO）；
+- 可选 IMU 接口（ICM-45686 SPI0：探针/时序、`pi.tools.imu_stream` ZMQ PUB `:5561` 默认 200 Hz，Host `pc.ros2.imu_node` 发布 `/imu/data`；默认关闭，未接 VIO/导航）；
 - AT8236 双路电机驱动：真值表底层、差速混控、看门狗/斜坡控制器 + `motor_probe`/`cmd_vel_drive`（默认 dry-run，真实输出需三条件联锁；见 [docs/motor_drive.md](docs/motor_drive.md)；尚未接真实电机/编码器）；
 - 棋盘格采集、装配体检、录制和诊断工具；
 - 可选 15 / 30 / 40 fps 配置。
@@ -24,6 +24,7 @@
    ▼
 Raspberry Pi 5 (本仓库)
   采集 → 配对 → ISP 缩放到 640 → JPEG → ZMQ
+  ICM-45686 ─SPI0→ imu_stream → ZMQ :5561（可选独立进程）
    │
    ▼
 Host：校正、SGBM、点云、ROS 2
@@ -143,6 +144,7 @@ Host 先起订阅端，再起 Edge；PUB/SUB 不保留历史。默认帧端口 5
 - raw BGR 带宽高，只用于离线 A/B；生产默认 JPEG。
 - 更换镜头、支架或相机位置后必须重新标定。
 - AT8236 驱动目前只有 dry-run、单测与离线链路验证，尚未接真实电机、编码器或里程计；真实输出必须同时满足 `backend=lgpio`、配置 `enable_motors: true`、命令行 `--enable`，首次上电必须架空车轮、小占空比、手边可断电。
+- IMU 原始流已验证（4 s 805 条、201 Hz、Host 0 坏消息），但真实相机 30 fps 与 IMU 同时带载、轴/零偏/安装外参标定、`/imu/data` 接入 EKF/Nav2 都还没做；2026-12-25 相机 FPC 未被系统识别，恢复后需重测相机带载。
 
 ## 文档
 
