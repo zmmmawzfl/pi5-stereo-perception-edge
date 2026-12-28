@@ -140,10 +140,17 @@ class PiService:
                 error_streak = 0
                 error_since = None
                 self.stats["skew_ms"].append(pair.ts_diff_ns / 1e6)
+                capture_stats = self.stats["capture"]
                 for key, value in pair.capture.items():
                     if key in ("enqueue_ns",) or not isinstance(value, (int, float)):
                         continue
-                    self.stats["capture"].setdefault(key, self._diag()).append(float(value))
+                    # 旧写法 setdefault(key, self._diag()) 每对每字段都会先构造一个
+                    # 新 deque 再丢弃（实机每对 8 个）；仅在首次出现时创建，语义不变。
+                    series = capture_stats.get(key)
+                    if series is None:
+                        series = self._diag()
+                        capture_stats[key] = series
+                    series.append(float(value))
                 for side in ("left", "right"):
                     meta = pair.meta.get(side, {}) if pair.meta else {}
                     for src, dst in (("ExposureTime", "exposure_us"), ("AnalogueGain", "gain"),

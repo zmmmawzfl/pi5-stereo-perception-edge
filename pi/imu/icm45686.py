@@ -421,39 +421,50 @@ class Icm45686:
             )
         now = self._clock_ns()
         period_ns = int(round(1_000_000_000.0 / self.config.odr_hz))
+        # 性能：逐条切片 + 两次 unpack_from + 每条重复取 scale property 是
+        # 3200 Hz FIFO 解析的主要 Python 开销。改为对整批 iter_unpack 一次
+        # 解完（格式与逐字段 unpack 等价），scale 每批只取一次。输出样本/
+        # 计数器/时间戳语义与旧实现逐字段一致（tests/test_edge_opt_imu_parse.py）。
+        accel_scale = self.config.accel_scale_mps2
+        gyro_scale = self.config.gyro_scale_rad_s
         raw_timestamps: List[int] = []
         rows = []
-        for i in range(n):
-            rec = data[i * FIFO_RECORD_SIZE:(i + 1) * FIFO_RECORD_SIZE]
-            if (rec[0] & 0xFC) != FIFO_HEADER:
+        append_row = rows.append
+        append_ts = raw_timestamps.append
+        # n<=0 时旧实现什么都不解析；不要用负切片（会从尾部取数据）。
+        view = memoryview(data)[: n * FIFO_RECORD_SIZE] if n > 0 else b""
+        for header, ax, ay, az, gx, gy, gz, temp_raw, raw_ts in struct.iter_unpack(
+            "<B6hbH", view
+        ):
+            if (header & 0xFC) != FIFO_HEADER:
                 self.header_errors += 1
                 self._flush_fifo()
-                raise ImuError(f"ICM-45686 FIFO header 0x{rec[0]:02X}，期望 0x{FIFO_HEADER:02X}")
-            rows.append(struct.unpack_from("<6h", rec, 1) + (
-                struct.unpack_from("<b", rec, 13)[0],
-            ))
-            raw_timestamps.append(struct.unpack_from("<H", rec, 14)[0])
+                raise ImuError(
+                    f"ICM-45686 FIFO header 0x{header:02X}，期望 0x{FIFO_HEADER:02X}"
+                )
+            append_row((ax, ay, az, gx, gy, gz, temp_raw))
+            append_ts(raw_ts)
         timestamps = self._reconstruct_timestamps(raw_timestamps, now, period_ns)
         out: List[ImuSample] = []
+        append_out = out.append
         seq = self._seq
         for i, (ax, ay, az, gx, gy, gz, temp_raw) in enumerate(rows):
-            sensor_ts = raw_timestamps[i]
-            out.append(
+            append_out(
                 ImuSample(
                     timestamp_ns=timestamps[i],
                     accel_mps2=(
-                        ax * self.config.accel_scale_mps2,
-                        ay * self.config.accel_scale_mps2,
-                        az * self.config.accel_scale_mps2,
+                        ax * accel_scale,
+                        ay * accel_scale,
+                        az * accel_scale,
                     ),
                     gyro_rad_s=(
-                        gx * self.config.gyro_scale_rad_s,
-                        gy * self.config.gyro_scale_rad_s,
-                        gz * self.config.gyro_scale_rad_s,
+                        gx * gyro_scale,
+                        gy * gyro_scale,
+                        gz * gyro_scale,
                     ),
                     temperature_c=temp_raw * 0.5 + 25.0,
                     seq=seq,
-                    sensor_timestamp=sensor_ts,
+                    sensor_timestamp=raw_timestamps[i],
                 )
             )
             seq += 1
@@ -471,25 +482,28 @@ class Icm45686:
         n = len(raw)
         if n == 0:
             return []
-        fallback = [now - (n - 1 - i) * period_ns for i in range(n)]
         if not any(raw):
             self.timestamp_fallback_batches += 1
-            return fallback
+            return [now - (n - 1 - i) * period_ns for i in range(n)]
         # Validate strict forward progress across the batch (wrap-aware).
-        for a, b in zip(raw, raw[1:]):
-            delta = (b - a) & 0xFFFF
+        it = iter(raw)
+        prev = next(it)
+        for cur in it:
+            delta = (cur - prev) & 0xFFFF
             if delta >= 0x8000:
                 delta -= 0x10000
             if delta <= 0:
                 self.timestamp_fallback_batches += 1
-                return fallback
+                return [now - (n - 1 - i) * period_ns for i in range(n)]
+            prev = cur
         last = raw[-1]
         timestamps: List[int] = []
+        append_ts = timestamps.append
         for value in raw:
             delta = (value - last) & 0xFFFF
             if delta >= 0x8000:
                 delta -= 0x10000
-            timestamps.append(now + delta * FIFO_TIMESTAMP_RESOLUTION_NS)
+            append_ts(now + delta * FIFO_TIMESTAMP_RESOLUTION_NS)
         return timestamps
 
     def stop(self) -> None:

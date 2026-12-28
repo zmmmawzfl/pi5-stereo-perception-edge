@@ -193,6 +193,19 @@ ICM-45686 的陀螺/加速度计自带 UI 低通滤波器，由 IPREG 寄存器�
   本身会带来 CPU/风扇振动，正式装车后应重测。高动态场景可改 `odr/16`
   （200 Hz，群延迟约 0.8 ms）或 `bypass`，然后重新评估噪声与延迟。
 
+## FIFO 批量解析优化（2026-12-28）
+
+`Icm45686._parse` 改为整批 `struct.iter_unpack("<B6hbH")` + 每批只取一次 scale；
+`_reconstruct_timestamps` 去掉切片/中间列表。输出样本、`seq`/时间戳/异常文本/计数逐字段不变
+（`tests/test_edge_opt_imu_parse.py`，15 项含 300-trial fuzz；`tests/test_edge_opt_service.py`
+覆盖 `pi/service.py` capture 统计只首次创建 deque）。
+
+- 真实 FIFO 数据回放（6 轮交替）：解析+时间戳 **3.56 → 2.38 µs/sample（1.50×）**，
+  2240 样本/批中位 7.98 → 5.33 ms；3200 Hz 下约省 3.8 ms CPU/s。
+- 在线同进程交替：解析 **5.71 → 4.23 µs/sample（1.35×）**，解析占 IMU 线程 CPU
+  36.7% → 32.9%；整进程 CPU 被启动/SPI ioctl 与桌面负载噪声淹没（差异在 ~0.3% 内），
+  不宣称整进程收益。JPEG/SPI drain/sleep 语义按约束未改。
+
 ## 还没做
 
 - 已能通过 [`imu_stream.md`](imu_stream.md) 的 ZMQ 工具 + Host `pc.ros2.imu_node` 发布
