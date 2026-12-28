@@ -17,6 +17,11 @@ camera:
 
 sync:
   enabled: true
+  # libcamera SyncMode 帧级对齐（左目 Server/右目 Client）。2026-12-28 实测
+  # 30fps 30s：skew 中位 -0.098→-0.017 ms、p95 -0.090→0.020 ms、0 丢帧；
+  # 若需回退旧 P 环逐对调周期，改 mode: p_controller 或加 --sync-mode p_controller。
+  mode: libcamera
+  sync_frames: 100
   kp: 0.05
   # 30 fps 标称周期 33_333 us，给 P 环留 31.667–34.667 ms 的调节范围。
   min_frame_us: 31667

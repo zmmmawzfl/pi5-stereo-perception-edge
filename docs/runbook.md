@@ -16,6 +16,10 @@ sudo apt install -y python3-opencv python3-picamera2 python3-zmq
 python -c "import cv2, picamera2, zmq; print(cv2.__version__)"
 ```
 
+时间同步（多机时间戳/IMU 融合用）：Pi 已安装 `chrony` 并启用 `rtcsync`；新系统先
+`sudo apt install -y chrony`，再用 `timedatectl` 与 `chronyc tracking` 确认 NTP 已同步
+（当前 RMS offset 约 1 ms）。只做单机离线回放时可跳过。
+
 **PC：**
 
 ```bash

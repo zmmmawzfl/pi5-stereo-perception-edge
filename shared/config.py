@@ -133,6 +133,10 @@ class CameraConfig:
 @dataclass
 class SyncConfig:
     enabled: bool = True
+    # "p_controller": 逐对调整右目 FrameDurationLimits（原有行为）
+    # "libcamera":   启用 libcamera 双摄 SyncMode（Server/Client 自动对齐）
+    mode: str = "p_controller"
+    sync_frames: int = 100
     kp: float = 0.05
     target_offset_ns: int = 0
     max_step_us: int = 300
@@ -143,6 +147,13 @@ class SyncConfig:
 
     def __post_init__(self) -> None:
         self.enabled = _parse_bool(self.enabled, "sync.enabled")
+        self.mode = str(self.mode).strip().lower()
+        if self.mode not in ("p_controller", "libcamera"):
+            raise ValueError("sync.mode 只能是 p_controller 或 libcamera")
+        if isinstance(self.sync_frames, bool) or not isinstance(self.sync_frames, int):
+            raise ValueError("sync.sync_frames 必须是整数")
+        if not 100 <= self.sync_frames <= 100_000:
+            raise ValueError("sync.sync_frames 必须在 100..100000")
         self.kp = float(self.kp)
         if not math.isfinite(self.kp) or not (0.0 < self.kp < 1.0):
             raise ValueError("sync.kp 必须在 (0, 1) 内")

@@ -27,6 +27,8 @@ class PiService:
         self.cfg = cfg
         self.backend = build_backend(cfg, replay_root)
         self.publisher = build_publisher(cfg.stream, record_root)
+        # libcamera SyncMode 由驱动在帧级对齐，ctl=None 不再逐对改周期。
+        self._sync_active = bool(cfg.sync.enabled)
         self.ctl = (
             PhaseLockController(
                 kp=cfg.sync.kp,
@@ -36,7 +38,7 @@ class PiService:
                 max_step_us=cfg.sync.max_step_us,
                 base_period_us=1e6 / float(cfg.camera.fps),
             )
-            if cfg.sync.enabled
+            if cfg.sync.enabled and cfg.sync.mode == "p_controller"
             else None
         )
         # 诊断统计只保留最近约两分钟（30 fps）；长期运行不能无限长。
@@ -189,7 +191,7 @@ class PiService:
                     # 时由时长本身兜底（再加下方 10s 上限），避免快速回放/合成源
                     # 瞬间耗尽计数预算而提前结束。
                     if duration_s is None:
-                        if self.ctl is not None:
+                        if self._sync_active:
                             bad_budget = 100 if max_frames is None else max(100, int(max_frames))
                         else:
                             bad_budget = 100 if max_frames is None else max(3, int(max_frames))
@@ -275,6 +277,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap.add_argument("--frames", type=int, default=None)
     ap.add_argument("--duration", type=float, default=None, help="运行秒数")
     ap.add_argument("--no-sync", action="store_true")
+    ap.add_argument("--sync-mode", default=None, choices=["p_controller", "libcamera"],
+                    help="同步模式：p_controller（默认，逐对调右目周期）或 libcamera（SyncMode 帧级对齐）")
+    ap.add_argument("--sync-frames", type=int, default=None, metavar="100..100000",
+                    help="libcamera SyncMode 的 SyncFrames 参数（默认 100）")
     ap.add_argument("--no-stream", action="store_true")
     ap.add_argument("--out", default=None, help="服务统计 JSON 输出")
     ap.add_argument("--awb-gains", default=None, metavar="R,B",
@@ -290,6 +296,12 @@ def main(argv: Optional[list[str]] = None) -> int:
         overrides["camera.backend"] = args.backend
     if args.no_sync:
         overrides["sync.enabled"] = False
+    if args.sync_mode:
+        overrides["sync.mode"] = args.sync_mode
+    if args.sync_frames is not None:
+        if not 100 <= args.sync_frames <= 100_000:
+            ap.error("--sync-frames 必须在 100..100000")
+        overrides["sync.sync_frames"] = args.sync_frames
     if args.no_stream:
         overrides["stream.transport"] = "none"
     if args.encoding:

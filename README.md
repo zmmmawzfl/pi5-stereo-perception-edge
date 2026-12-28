@@ -7,7 +7,7 @@
 
 ## 功能
 
-- 双 IMX219 同步采集，按时间戳选最近帧配对；
+- 双 IMX219 同步采集：默认配置用 libcamera `SyncMode`（左目 Server/右目 Client，`sync_frames: 100`），保留 `p_controller` 回退；按时间戳选最近帧配对；
 - 1640×1232 全视场 2×2 合并；默认由 ISP 直接输出 640×480，Python 不再 resize；
 - JPEG 编码 + ZMQ 发布；
 - 可选手动曝光/增益，关闭 AE 后用于真值验收和弱纹理 A/B；
@@ -92,6 +92,12 @@ python -m pi.service --config configs/pi_stream640_live40.yaml
 
 Host 先起订阅端，再起 Edge；PUB/SUB 不保留历史。默认帧端口 5555，时间戳旁路 5556。
 
+同步模式：`configs/pi_stream640_live.yaml` 自 2026-12-28 起用 `sync.mode: libcamera`（`SyncMode=1/2`），
+实测 30 s A/B（900 对、0 掉帧、30.0 fps）skew 中位 -0.017 ms、p95 0.020 ms；90 s 带载 2700 对
+0 掉帧、p95 0.028 ms。旧相机/驱动不支持时把 `sync.mode` 改回 `p_controller`（或 `--sync-mode p_controller`）
+即恢复逐对 P 环。Pi 已安装 `chrony`（`rtcsync`）；多机时间戳/IMU 融合前用 `timedatectl` 和
+`chronyc tracking` 确认 NTP 同步（当前 RMS offset 约 1 ms）。
+
 ### 后台启动与停止
 
 ```bash
@@ -132,6 +138,7 @@ Host 先起订阅端，再起 Edge；PUB/SUB 不保留历史。默认帧端口 5
 | 15 fps | 0 drop，skew 约 -0.02 ms |
 | 30 fps，旧 1640 主输出 | 0 drop，skew 中位小于 0.1 ms，周期约 33.3 ms；推流约 25 fps |
 | 30 fps，ISP 直出 640 | 稳态 29.99 fps，age p50 约 18 ms，0 drop |
+| 30 fps，ISP 直出 640 + SyncMode | 0 drop，30.0 fps，skew 中位约 -0.017 ms、p95 约 0.028 ms |
 | 40 fps | 0 drop，skew 约 -0.09 ms |
 | 640 JPEG | 30 fps 约 24–33 KB/帧 |
 
@@ -139,12 +146,12 @@ Host 先起订阅端，再起 Edge；PUB/SUB 不保留历史。默认帧端口 5
 
 ## 已知限制
 
-- 两路相机没有硬件触发，依赖时间戳配对；快速运动场景仍有残余时差。
+- 两路相机没有硬件触发；默认 live 配置用 libcamera SyncMode（驱动不支持时回退 p_controller），仍依赖时间戳配对；快速运动场景有残余时差，启动最初若干帧可能有约 1–3 ms 瞬态。
 - 40 fps 曝光预算只有约 25 ms，低光噪声明显；默认 30 fps，弱光可退回 15 fps。
 - raw BGR 带宽高，只用于离线 A/B；生产默认 JPEG。
 - 更换镜头、支架或相机位置后必须重新标定。
 - AT8236 驱动目前只有 dry-run、单测与离线链路验证，尚未接真实电机、编码器或里程计；真实输出必须同时满足 `backend=lgpio`、配置 `enable_motors: true`、命令行 `--enable`，首次上电必须架空车轮、小占空比、手边可断电。
-- IMU 原始流已验证（4 s 805 条、201 Hz、Host 0 坏消息），但真实相机 30 fps 与 IMU 同时带载、轴/零偏/安装外参标定、`/imu/data` 接入 EKF/Nav2 都还没做；2026-12-25 相机 FPC 未被系统识别，恢复后需重测相机带载。
+- IMU 原始流已验证（4 s 805 条、201 Hz、Host 0 坏消息）；Host 已有可选姿态/零偏估计（`pc/imu/attitude.py`、`imu_node --estimate-orientation/--remove-gyro-bias`）与可选语义 SLAM 偏航融合，但真实相机带载、轴/零偏/安装外参标定、`/imu/data` 接入 robot_localization/Nav2 仍待做；2026-12-25 相机 FPC 未被系统识别，恢复后需重测相机带载。
 
 ## 文档
 

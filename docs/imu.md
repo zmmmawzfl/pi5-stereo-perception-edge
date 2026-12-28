@@ -206,6 +206,16 @@ ICM-45686 的陀螺/加速度计自带 UI 低通滤波器，由 IPREG 寄存器�
   36.7% → 32.9%；整进程 CPU 被启动/SPI ioctl 与桌面负载噪声淹没（差异在 ~0.3% 内），
   不宣称整进程收益。JPEG/SPI drain/sleep 语义按约束未改。
 
+## Host 可选姿态与零偏（2026-12-28）
+
+- 新增 `pc/imu/attitude.py`（Mahony 互补滤波，启动静止窗口标定零偏，运行中仅对 tilt 两轴慢积分，
+  `axis_map`/`signs` 适配安装方向）；`imu_node --estimate-orientation` 输出姿态四元数与启发式协方差，
+  `--remove-gyro-bias` 可独立开启；默认仍输出原始六轴且 `orientation_covariance[0]=-1`。
+- 自检：15 s@200 Hz 无偏 RMS(roll,pitch,yaw)≈(4.5e-4, 2.4e-4, 1.0e-3) rad；0.5 s 校准后 yaw RMS 8.6e-4 rad、
+  bias_est=(0.030,-0.020,0.040) rad/s；不校准 yaw RMS 0.333 rad；单次 update 约 120 µs。
+- 限制：无磁力计，yaw 相对启动且依赖静止校准；轴映射/外参未标定；强机动加速度污染 tilt；
+  尚未接 robot_localization/VIO。语义 SLAM 节点可直接使用原始 gyro 偏航增量，不需要 `imu_node` 姿态。
+
 ## 还没做
 
 - 已能通过 [`imu_stream.md`](imu_stream.md) 的 ZMQ 工具 + Host `pc.ros2.imu_node` 发布
@@ -217,7 +227,8 @@ ICM-45686 的陀螺/加速度计自带 UI 低通滤波器，由 IPREG 寄存器�
   （含 FIFO/SPI 事务实测方法与“先测再决定是否 RT”的决策路径）。
 - 没有陀螺零偏、轴对齐、温漂、安装旋转标定；这些要等模块固定到 v6.2 托盘/底盘后再做。**模块在 v6.2 托盘中已随固定部分旋转 90°**：IMU 的 X/Y 轴相对相机也转 90°（Z 轴不变），装好后必须按实物丝印记录轴方向并重新标定，不要假定与机体系一致。
 - 没有 VIO/IMU 融合；OpenVINS/VINS-Fusion 需要连续图像、IMU 和相机-IMU 外参；
-  `/imu/data` 目前是原始六轴（无姿态），协方差是占位值。
+  `/imu/data` 默认是原始六轴（无姿态），打开 `--estimate-orientation` 才有启发式姿态与协方差；
+  语义 SLAM 的偏航融合已可选接入，但与相机时间偏移/漂移标定、真实底盘 EKF 仍未验收。
 - 已启用 ICM 片内 UI LPF（默认 100 Hz，`odr/32`）并验证静态噪声下降、FIFO/
   时间戳/200 Hz 流不变；动态频率响应、真实小车振动与相机-IMU 融合效果尚未验证。
 - ICM-45686 的 WHO_AM_I、FIFO 头、8 MHz 连续读取与硬件时间戳已在本机验证；

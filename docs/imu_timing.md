@@ -63,6 +63,9 @@ ICM-45686 --SPI0(mode0, /dev/spidev0.0)--> Pi 5 RP1 --(PCIe)--> spidev(userspace
   `timestamp_ns`，并以读完成时刻 `now` 锚定最后一条；raw 全 0/非递增时回退 ODR
   等间隔锚定（`timestamp_fallback_batches`）。这样批内间隔来自传感器时钟，批边界
   仍带 host 读调度抖动，且 absolute 时间仍是 host 锚定；**不是曝光时刻**。
+- **跨机时间（2026-12-28）**：Pi 已安装软件 `chrony`（默认 `rtcsync`，4 个 NTP 源在线，
+  RMS offset 约 1.2 ms，安装前 systemd-timesyncd 偏移约 +48 ms）；同一 clock 域内的
+  相机/IMU 主机时间戳不受 NTP 影响，但多机 ROS 时间戳、日志与后续 VIO/导航对齐依赖它。
 - **验证**：静止/敲击/转动模块，记录 `sensor_timestamp` 增量和 `timestamp_ns`；
   与相机 `SensorTimestamp` 做偏移/漂移统计（同一 clock 域，偏移应近似常量）。
   当前没有 VIO，也不声称硬件同步；相机-IMU 偏移/漂移测量待做。

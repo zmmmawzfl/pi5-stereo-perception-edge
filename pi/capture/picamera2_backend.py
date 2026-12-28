@@ -92,6 +92,8 @@ class Picamera2Backend:
         warmup_frames: int = 8,
         isp_output: bool = False,
         output_size: Optional[Sequence[int]] = None,
+        sync_mode: str = "p_controller",
+        sync_frames: int = 100,
     ) -> None:
         try:
             width_i, height_i = int(width), int(height)
@@ -166,6 +168,15 @@ class Picamera2Backend:
         self.warmup_frames = int(warmup_frames)
         if self.warmup_frames < 0:
             raise ValueError(f"warmup_frames 不能为负，当前 {warmup_frames!r}")
+        mode = str(sync_mode).strip().lower()
+        if mode not in ("p_controller", "libcamera"):
+            raise ValueError("sync_mode 只能是 p_controller 或 libcamera")
+        if isinstance(sync_frames, bool) or not isinstance(sync_frames, int):
+            raise ValueError("sync_frames 必须是整数")
+        if not 100 <= sync_frames <= 100_000:
+            raise ValueError("sync_frames 必须在 100..100000")
+        self._sync_mode = mode
+        self._sync_frames = sync_frames
         self._left: Any = None
         self._right: Any = None
         self._seq = 0
@@ -221,6 +232,10 @@ class Picamera2Backend:
                 # 锁定帧周期是同步的前提；曝光默认由 AE 在周期内调整，手动时下面覆盖
                 "FrameDurationLimits": (self._frame_us, self._frame_us),
             }
+            if self._sync_mode == "libcamera":
+                # 左目/ cam0 作定时 Server，右目/ cam1 作 Client；由 libcamera 对齐帧边界。
+                controls["SyncMode"] = 1 if side == "left" else 2
+                controls["SyncFrames"] = self._sync_frames
             if self.awb_gains is not None:
                 # 关掉自动白平衡，两路用同一组增益，左右颜色才可比
                 controls["AwbEnable"] = False

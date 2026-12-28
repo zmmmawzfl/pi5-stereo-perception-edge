@@ -45,6 +45,8 @@ def build_backend(cfg: AppConfig, replay_root: Optional[str] = None) -> CameraBa
             right_index=cfg.camera.right_index,
             isp_output=cfg.camera.isp_output,
             output_size=output_size,
+            sync_mode=cfg.sync.mode if cfg.sync.enabled else "p_controller",
+            sync_frames=cfg.sync.sync_frames,
         )
 
     if backend == "synthetic":

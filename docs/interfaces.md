@@ -70,6 +70,11 @@ CapturedPair(left: np.ndarray, right: np.ndarray,
 同步环：`PhaseLockController.update(ts_master_ns, ts_slave_ns) -> period_us`。
 输出写入从动相机 `FrameDurationLimits=(v, v)`；误差定义 `ts_slave - ts_master - target`。
 
+可选 `sync.mode: libcamera`（2026-12-28 起 `configs/pi_stream640_live.yaml` 默认）：
+不运行 P 环，改在 `_open` 时给左目写 `SyncMode=1`（Server）、右目写 `SyncMode=2`（Client）
+和 `SyncFrames`（默认 100），由 libcamera 硬件同步；`sync.mode: p_controller` 保留旧行为，
+`pi.service --sync-mode/--sync-frames` 可覆盖。SyncMode 依赖相机/驱动暴露的 `SyncMode` 控件。
+
 ### PC 接收
 
 ```python
