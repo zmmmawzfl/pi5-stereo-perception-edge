@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""v6.3 三轮底盘 + Ø25 万向轮：站位、抬高与避让核对图（俯视 + 侧面示意 + 结论）。"""
+"""v6.3.1 三轮底盘 + Ø25 万向轮：站位、抬高与避让核对图（俯视 + 侧面示意 + 结论）。"""
 import os, math
 from PIL import Image, ImageDraw, ImageFont
 
@@ -45,8 +45,8 @@ def circle(d, x, y, r, fill=None, outline=None, width=2):
     d.ellipse([x-r,y-r,x+r,y+r], fill=fill, outline=outline, width=width)
 
 im = Image.new('RGB', (W, H), PAPER); d = ImageDraw.Draw(im, 'RGBA')
-text(d, 36, 16, 'v6.3 相机支架 + 三轮底盘 + Ø25 万向轮：站位、抬高与避让核对', 28, INK, True)
-text(d, 36, 58, '车底板 128×195；万向轮 Ø25/宽13/安装高33、底板38×32、孔距30×24、孔Ø4；后部 2×Ø65 驱动轮；前装支架 + M3 柱 h=10–15；单位 mm；本图不修改 STL', 14, DIM)
+text(d, 36, 16, 'v6.3.1 相机支架 + 三轮底盘 + Ø25 万向轮：站位、抬高与避让核对', 28, INK, True)
+text(d, 36, 58, '车底板 128×195；万向轮 Ø25/宽13/安装高33、底板38×32、孔距30×24、孔Ø4；后部 2×Ø65 驱动轮；前装支架 + M3 六角母-母 22mm 螺柱；单位 mm；本图不修改 STL', 14, DIM)
 d.line([36, 88, W-36, 88], fill=GREY)
 
 # ================= Panel A: top view ==================
@@ -69,7 +69,7 @@ d.rounded_rectangle([CX(37), CY(4.4), CX(91), CY(8.2)], radius=7, fill=(244,244,
 text(d, CX(64), CY(6.3), '巡线槽 54（露出）', 10, GREY, False, 'mm')
 # camera base footprint (tan, semi-transparent)
 d.rounded_rectangle([CX(0), CY(16.4), CX(128), CY(54.4)], radius=8, fill=(226,205,160,90), outline=TAN_D, width=3)
-text(d, CX(2), CY(54.4)+8, '支架底板 128×38（前缘 y=16.4；h=12 抬高）', 12, TAN_D, True, 'la')
+text(d, CX(2), CY(54.4)+8, '支架底板 128×38（+8×Ø11.2 加强耳；前缘名义 y=16.4；h=22 抬高）', 12, TAN_D, True, 'la')
 # lens rings
 for lx in (24, 104):
     circle(d, CX(lx), CY(20), 6.8*S, fill=(255,255,255,120), outline=INK, width=2)
@@ -96,7 +96,7 @@ text(d, CX(64), CY(40.6)+36, '后 2 孔 y=40.6（支架下）', 10, BLUE_D, True
 arrow(d, (CX(80), CY(20.4)), (CX(92), CY(20.4)), GREEN_D, 1, 5)
 text(d, CX(86), CY(20.4)-7, '12', 10, GREEN_D, True, 'mb')
 # legend / notes under A
-text(d, 72, 748, '绿圈 = 外侧 4 孔（车底板 x=12/116，建议 M3 柱）；灰圈 = 内侧 4 孔（x=36/92，可空/补螺丝）', 12, GREEN_D)
+text(d, 72, 748, '绿圈 = 外侧 4 孔（车底板 x=12/116，建议 22mm 母-母螺柱）；灰圈 = 内侧 4 孔（x=36/92，可空/补螺丝）', 12, GREEN_D)
 text(d, 72, 772, '蓝圈 = 万向轮 4 孔（X=52/76、Y=10.6/40.6；旋转后 24 沿 X、30 沿 Y，借用底板 23×29 孔每孔偏 0.5）', 12, BLUE_D)
 text(d, 72, 796, '支架前缘 y=16.4 盖住万向轮底板后半；前 2 孔在 y=10.6（支架前缘外），后 2 孔在 y=40.6（支架下方）', 12, TAN_D)
 
@@ -126,25 +126,25 @@ text(d, SX(452), SZ(-36)+10, '轮底离地 0.5', 10, RED, True, 'ma')
 d.rectangle([SX(64), SZ(5.6), SX(88), SZ(0)], fill=(150,154,162), outline=RED, width=2)
 # camera: standoffs, base, lens (base covers caster rear nut)
 for sx in (54, 220):
-    d.rectangle([SX(sx)-6, SZ(12), SX(sx)+6, SZ(0)], fill=(72,76,84), outline=DARK, width=1)
-d.rectangle([SX(42), SZ(20), SX(235), SZ(12)], fill=(226,205,160,175), outline=TAN_D, width=3)
-text(d, SX(138), SZ(16), '支架底板 8（z=12–20）', 11, TAN_D, True, 'mm')
-circle(d, SX(76), SZ(42), 6.8*Z, fill=(255,255,255), outline=INK, width=2)
-circle(d, SX(76), SZ(42), 3.2*Z, fill=(190,196,204), outline=INK, width=1)
-text(d, SX(76)+28, SZ(42)-6, '镜头 z=42', 11, INK, True, 'lm')
+    d.rectangle([SX(sx)-7, SZ(22), SX(sx)+7, SZ(0)], fill=(72,76,84), outline=DARK, width=1)
+d.rectangle([SX(42), SZ(30), SX(235), SZ(22)], fill=(226,205,160,175), outline=TAN_D, width=3)
+text(d, SX(138), SZ(26), '支架底板 8（z=22–30）', 11, TAN_D, True, 'mm')
+circle(d, SX(76), SZ(52), 6.8*Z, fill=(255,255,255), outline=INK, width=2)
+circle(d, SX(76), SZ(52), 3.2*Z, fill=(190,196,204), outline=INK, width=1)
+text(d, SX(76)+28, SZ(52)-6, '镜头 z=52', 11, INK, True, 'lm')
 # h dim and clearance
-dim_v(d, SZ(12), SZ(0), SX(130), 'h=12', 11, GREEN_D, 'left')
-text(d, SX(142), SZ(7.6), '净空 4–9', 10, GREEN_D, True, 'lm')
+dim_v(d, SZ(22), SZ(0), SX(130), 'h=22', 11, GREEN_D, 'left')
+text(d, SX(142), SZ(10), '净空 22', 10, GREEN_D, True, 'lm')
 # total height
-dim_v(d, SZ(60), SZ(0), SX(246), '总高 60', 11, DIM, 'left')
-dashed(d, (SX(42), SZ(60)), (SX(246), SZ(60)), GREY, 1, 6, 4)
+dim_v(d, SZ(70), SZ(0), SX(246), '总高 70', 11, DIM, 'left')
+dashed(d, (SX(42), SZ(70)), (SX(246), SZ(70)), GREY, 1, 6, 4)
 # labels
 text(d, SX(114), SZ(-24)+6, 'Ø25 万向轮', 11, INK, True, 'lm')
 arrow(d, (SX(114)-4, SZ(-24)+12), (SX(82), SZ(-24)+6), INK, 1, 5)
 text(d, SX(114), SZ(-24)+24, '安装高 33', 11, BLUE_D, False, 'lm')
-text(d, BX0-4, 736, 'h=10–15 → 镜头 z=40–45、总高 58–63；图中 h=12（镜头 z=42、总高 60）', 11, INK)
-text(d, BX0-4, 760, '红块 = 后 2 孔螺母/头，高出底板上表面 5–6；h=10–15 时净空 4–9', 11, RED)
-text(d, BX0-4, 784, '万向轮转动件在车底板下方；上方只有固定螺母，M3 柱不会挡转向', 11, INK)
+text(d, BX0-4, 736, 'h=22 → 镜头 z=52、总高 70；h=10–15 → z=40–45、总高 58–63（图中 h=22）', 11, INK)
+text(d, BX0-4, 760, '红块 = 后 2 孔螺母/头，高出底板上表面 5–6；h=22 时净空约 16–17', 11, RED)
+text(d, BX0-4, 784, '万向轮转动件在车底板下方；上方只有固定螺母，M3 螺柱不会挡转向', 11, INK)
 
 # ================= Panel C: notes ==================
 d.line([36, 820, W-36, 820], fill=GREY)
@@ -174,21 +174,21 @@ left = [
     '• 实测轮胎压缩/轮径后再定；先静态检查两驱动轮 + 万向轮同时着地。',
 ]
 right = [
-    '#③ 与 v6.3 支架的干涉（已按尺寸核对）',
-    '• 前装支架 y=16.4–54.4 覆盖万向轮底板后半（y=16.4–44.6）；',
+    '#③ 与 v6.3.1 支架的干涉（已按尺寸核对）',
+    '• 前装支架名义 y=16.4–54.4（加强耳到 14.8–56.0）覆盖万向轮底板后半；',
     '  前 2 孔 y=10.6 在支架前缘外，可先装/后装。',
     '• 后 2 孔 y=40.6 在支架下：螺母/头高出底板上表面约 5–6；',
-    '  M3 柱 h=10–15 → 净空 4–9，足够；不必开 Ø8–10 避让孔。',
+    '  M3 螺柱 h=22 → 净空约 16–17（10–15 柱 → 4–9）；不必开 Ø8–10 避让孔。',
     '  （开孔会切到 IMU 托盘支撑条下方；除非坚持 h=0 直锁。）',
     '• 内/外柱 X=36/92、12/116 距万向轮底板边 ≥12；转动件在',
     '  底板下方，上方只有固定螺母 → 不存在“转向扫柱”，柱不用外移。',
-    '• 后组安装会盖住 370/6612 驱动区；三轮布局推荐前装 + h=12。',
+    '• 后组安装会盖住 370/6612 驱动区；三轮布局推荐前装 + h=22。',
     '#④ 安装顺序 / 提醒',
-    '• 先锁万向轮后 2 孔（支架下）→ 前 2 孔 → 4×M3 柱 h=12 → 支架 → 相机。',
-    '• 镜头 z=30+h（h=12→42），总高 48+h（60）；量实际板厚/柱高。',
+    '• 先锁万向轮后 2 孔（支架下）→ 前 2 孔 → 4×M3 螺柱 h=22 → 支架 → 相机。',
+    '• 镜头 z=30+h（h=22→52），总高 48+h（70）；量实际板厚/柱高。',
     '• 前螺丝头 y≈10.6 贴近巡线槽（y=4.4–8.2）：确认巡线板不碰；',
     '  必要时薄头/沉头或把巡线板垫高。',
-    '• 本次不改 STL：v6.3 已支持前装 + M3 柱；孔位为图片拟合，',
+    '• 模型 v6.3.1：8×M3 垫片沉头孔（Ø7.4×1.6 沉台）+ Ø11.2 加强耳；孔位为图片拟合，',
     '  打印前请用卡尺/纸样复核；h=10–15 时镜头 z=40–45。',
 ]
 col(42, 876, left)
