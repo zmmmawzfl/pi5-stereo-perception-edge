@@ -82,7 +82,7 @@ python -m pc.receive.record_pairs --endpoint tcp://<PI_IP>:5555 \
 
 ### 2a. 采棋盘格（Pi，当拍当验）
 
-先花 30 秒确认两只模组没装反（fpc_down 支架的孔位对称，模组可以 0°/180° 两种装法）：
+先花 30 秒确认两只模组没装反（当前 v6.3.3 车架版为 fpc_down 布局、孔位对称，模组可以 0°/180° 两种装法）：
 
 ```bash
 # 没有棋盘格就 --board none；有的话顺手反推基线长度（应 80 mm ±25%）
@@ -164,7 +164,7 @@ python -m pc.receive.live
 .venv/bin/python -m pi.service
 ```
 
-Pi 在 1640×1232 全视场采集，默认由 ISP 直接输出 640×480 后 JPEG 推流；`camera.fps: 30` 是采集配置，Host 的 `summary.json` 才是端到端读数。30 fps 档实测 601 对 / 20 s、0 drop、skew 中位 0.018 ms。`camera.scaler_crop: [x, y, w, h]` 可选，用 sensor 全阵列坐标做小幅视场对齐（x/y 可为 0，宽高必须为正，默认不裁），不能替代标定。
+Pi 在 1640×1232 全视场采集，默认由 ISP 直接输出 640×480 后 JPEG 推流；`camera.fps: 30` 是采集配置，Host 的 `summary.json` 才是端到端读数。30 fps SyncMode 档实测 900 对 / 30 s、0 drop、skew 中位 -0.017 ms、p95 0.020 ms（90 s 带载 2700 对、p95 0.028 ms）；旧 P 环实测 601 对 / 20 s、0 drop、skew 中位 0.018 ms。`camera.scaler_crop: [x, y, w, h]` 可选，用 sensor 全阵列坐标做小幅视场对齐（x/y 可为 0，宽高必须为正，默认不裁），不能替代标定。
 
 `camera.isp_output: true` 是默认档的 ISP 直出路径；把它设为 `false` 会回到 1640×1232 主输出，再由发布端 `INTER_AREA` 缩到 640，用于 A/B 或回退。两条路径输出分辨率和视场相同，但重采样方式不同，切换后应重跑一次覆盖率和深度误差。
 
@@ -238,7 +238,7 @@ python -m pc.receive.live --replay-root data/recordings/day1 \
     --calib data/calib/stereo_calib.npz --out runs/live --save-cloud-every 10
 ```
 
-当前 fpc_down 的实时 640 档使用同一批 1640 重缩放的 640 标定（rotation 0），不要用旧 v4 的 90° 标定。两个终端的环境和显示机步骤见 [Host 手册](https://github.com/zmmmawzfl/pi5-stereo-perception-host/blob/main/docs/ROS2.md)；以下在 Host 仓库中运行：
+当前 v6.3.3 车架版（fpc_down 布局）的实时 640 档使用同一批 1640 重缩放的 640 标定（rotation 0），不要用旧 v4 的 90° 标定。两个终端的环境和显示机步骤见 [Host 手册](https://github.com/zmmmawzfl/pi5-stereo-perception-host/blob/main/docs/ROS2.md)；以下在 Host 仓库中运行：
 
 ```bash
 source /opt/ros/humble/setup.bash  # 仅 Linux；macOS 激活 robostack ros

@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
-"""生成 v6 平放 IMU 托盘版相机支架的带尺寸示意图（平放 + 镜头/排线槽上移 4mm）。
+"""【历史脚本】生成旧 v6.2 平放 IMU 托盘版相机支架的带尺寸示意图（平放 + 镜头/排线槽上移 4mm）。
 
-尺寸取自 camera_mount.scad / stl/camera_mount_b80_fpc_down_imu.stl + stl/imu_clamp_plate.stl。
+当前 v6.3.3 车架版的图由 v6_imu_bar/make_imu_flat_views.py 生成（输出 hardware/v6_imu_bar/camera_mount_80_imu_flat_dims.png）；
+本脚本仅保留复现旧 docs/images 图，尺寸取自旧 camera_mount.scad / stl/legacy_camera_mount_b80_fpc_down_imu.stl + stl/legacy_imu_clamp_plate.stl。
 输出 ../docs/images/camera_mount_80_imu_flat_dims.png
 """
 import os, math

@@ -8,7 +8,7 @@ GPIO 或 `pi.service`；默认配置 `imu.enabled=false` 时不会自动启动�
 ## 命令
 
 ```bash
-cd raspberry-pi
+cd raspberry-pi   # 本机目录名；仓库名 pi5-stereo-perception-edge
 
 # 合成源（无需硬件；1000 Hz ODR，200 Hz 发布）
 .venv/bin/python -m pi.tools.imu_stream \
@@ -165,7 +165,7 @@ odr_hz,rate_hz,stride,actual_hz,note
 - 单进程单 PUB；不支持多路复用/重连/持久化；Host 重连会丢开头消息。
 - ICM 仅支持 3200/6400 Hz、±32 g、±4000 dps（与 `Icm45686Config` 一致）；
   `--odr-hz` 对 ICM 只接受 3200/6400。
-- **真实硬件已验证**（lead 2026-12-25 复验）：
+- **真实硬件已验证**（2026-12-25 复验）：
   `--backend icm45686 --spi-bus 0 --spi-cs 0 --speed-hz 8000000 --bind tcp://127.0.0.1:5561 --rate-hz 200 --duration-s 5`
   → 4.004 s 发布 805 条、201.034 Hz、Host 解析 0 坏消息。
 - **时间戳/启动回归复验**（2026-12-25 22:02，恢复 `0xA258` 后）：3 s `--rate-hz 200`
@@ -175,7 +175,7 @@ odr_hz,rate_hz,stride,actual_hz,note
 - **默认 UI LPF（100 Hz）复验**（2026-12-25 22:24）：3 s `--rate-hz 200`
   → `samples_read=9660`、`samples_published=604`（200 Hz）、`overflow_events=0`、
   `max_fifo_count=45`；寄存器 `0xA4AC=0x84`、`0xA583=0x04`；静态噪声对比见
-  `docs/imu.md` 与 `runs/opt_20261225/imu_noise/`。
+  `docs/imu.md` 与 `../runs/opt_20261225/imu_noise/`。
 - **仍待验证**：真实相机 30 fps 采集与 IMU 发布同时带载（IMU + 相机并发）下的
   稳定性、循环抖动与丢样；本仓库测试套件本身只用 synthetic/fake backend，
   不访问 SPI/GPIO/相机。

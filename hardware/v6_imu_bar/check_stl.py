@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""v6.3.2 支架 STL 自检（纯标准库）：水密/连通/外廓/体积 + 8 个双面垫片槽的环。
+"""v6.3.3 支架 STL 自检（纯标准库）：水密/连通/外廓/体积 + 顶面垫片槽、底面全平与通孔环。
+
+v6.3.3（2026-12-29）：取消 v6.3.2 的底面 Ø7.4×0.4 浅槽，底面全平；保留顶面 Ø7.4×1.6
+沉台与 8×Ø11.2 加强耳。几何等同 v6.3.1（8,804 三角面 / 4,364 顶点 / 55.58 cm³）。
 
 用法：
     python3 check_stl.py stl/camera_mount_b80_fpc_down_imu.stl
@@ -11,15 +14,17 @@ import sys
 from collections import defaultdict
 
 EXPECTED = {
-    'triangles': 10340,
-    'vertices': 5132,
+    'triangles': 8804,
+    'vertices': 4364,
     'components': 1,
     'bbox': ((-64.0, 64.0), (-31.6, 9.6), (0.0, 48.0)),
-    'volume_mm3': 55478.5,
+    'volume_mm3': 55583.0,
     'hole_centers': [(sx * hx, hy) for hx in (52, 28) for sx in (-1, 1) for hy in (4, -26)],
     'pocket_r': 3.7,
     'through_r': 1.8,
-    'z_levels': (0.0, 0.4, 6.4, 8.0),
+    'top_pocket_z': (6.4, 8.0),
+    'through_z': (0.0, 6.4),
+    'bottom_flat_z': 0.0,
 }
 
 
@@ -107,15 +112,17 @@ def analyze(tris):
     }
 
 
-def check_v632(info, expected=EXPECTED):
-    """核对 v6.3.2 关键几何；返回问题列表（空表示通过）。"""
+def _ring_count(verts, hx, hy, z, radius):
+    return sum(1 for x, y, zz in verts
+               if abs(zz - z) < 1e-4 and abs(math.hypot(x - hx, y - hy) - radius) < 0.05)
+
+
+def check_v633(info, expected=EXPECTED):
+    """核对 v6.3.3 关键几何；返回问题列表（空表示通过）。"""
     problems = []
-    if info['triangles'] != expected['triangles']:
-        problems.append('triangles %d != %d' % (info['triangles'], expected['triangles']))
-    if info['vertices'] != expected['vertices']:
-        problems.append('vertices %d != %d' % (info['vertices'], expected['vertices']))
-    if info['components'] != expected['components']:
-        problems.append('components %d != %d' % (info['components'], expected['components']))
+    for key in ('triangles', 'vertices', 'components'):
+        if info[key] != expected[key]:
+            problems.append('%s %d != %d' % (key, info[key], expected[key]))
     if info['bad_edges'] or info['nonmanifold_edges']:
         problems.append('mesh not watertight: bad_edges=%d nonmanifold=%d' % (
             info['bad_edges'], info['nonmanifold_edges']))
@@ -125,21 +132,24 @@ def check_v632(info, expected=EXPECTED):
             problems.append('bbox %s %r != %r' % (axis, got, exp))
     if abs(info['volume_mm3'] - expected['volume_mm3']) > 20.0:
         problems.append('volume %.1f mm^3 != %.1f (+/-20)' % (info['volume_mm3'], expected['volume_mm3']))
-    # 8 holes: ring vertex counts at z levels
+    verts = info['vertices_xyz']
     vr = expected['pocket_r']
     tr = expected['through_r']
-    verts = info['vertices_xyz']
     for hx, hy in expected['hole_centers']:
-        for z in expected['z_levels']:
-            rp = sum(1 for x, y, zz in verts
-                     if abs(zz - z) < 1e-4 and abs(math.hypot(x - hx, y - hy) - vr) < 0.05)
-            if z in (0.0, 0.4, 6.4, 8.0) and rp != 48:
-                problems.append('hole (%s,%s) z=%s pocket ring count %d != 48' % (hx, hy, z, rp))
-            if z in (0.4, 6.4):
-                rh = sum(1 for x, y, zz in verts
-                         if abs(zz - z) < 1e-4 and abs(math.hypot(x - hx, y - hy) - tr) < 0.05)
-                if rh != 32:
-                    problems.append('hole (%s,%s) z=%s through ring count %d != 32' % (hx, hy, z, rh))
+        for z in expected['top_pocket_z']:
+            got = _ring_count(verts, hx, hy, z, vr)
+            if got != 48:
+                problems.append('hole (%s,%s) z=%s top pocket ring count %d != 48' % (hx, hy, z, got))
+        for z in expected['through_z']:
+            got = _ring_count(verts, hx, hy, z, tr)
+            if got != 32:
+                problems.append('hole (%s,%s) z=%s through ring count %d != 32' % (hx, hy, z, got))
+        # 底面必须全平：z=0 不得有 Ø7.4 垫片环，z=0.4 不得有任何孔环顶点
+        if _ring_count(verts, hx, hy, 0.0, vr) != 0:
+            problems.append('hole (%s,%s) bottom z=0 has pocket ring (bottom not flat)' % (hx, hy))
+        for z in (0.4,):
+            if _ring_count(verts, hx, hy, z, vr) or _ring_count(verts, hx, hy, z, tr):
+                problems.append('hole (%s,%s) unexpected ring at z=%s (obsolete bottom pocket)' % (hx, hy, z))
     return problems
 
 
@@ -160,13 +170,13 @@ def main(argv=None):
     print('bbox x=(%.3f,%.3f) y=(%.3f,%.3f) z=(%.3f,%.3f) volume=%.2f mm^3' % (
         info['bbox'][0][0], info['bbox'][0][1], info['bbox'][1][0], info['bbox'][1][1],
         info['bbox'][2][0], info['bbox'][2][1], info['volume_mm3']))
-    problems = check_v632(info)
+    problems = check_v633(info)
     if problems:
         print('FAIL (%d):' % len(problems))
         for p in problems:
             print(' -', p)
         return 1
-    print('PASS: v6.3.2 watertight, 8 double-sided washer pockets (top z=6.4 / bottom z=0.4) OK')
+    print('PASS: v6.3.3 watertight, bottom flat, 8 top washer pockets (z=6.4..8.0) OK')
     return 0
 
 

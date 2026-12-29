@@ -2,9 +2,9 @@
 
 > 状态：**2026-12-25 已完成首次上电验证与上电复位回归**（4/8/24 MHz、8 MHz 10 s
 > FIFO 零错误、FIFO 硬件时间戳已启用并换算为 ns；`0xA258` 时间戳使能每次 start
-> 重写）；当前系统仍为 stock 内核，未刷 RT；轴/零偏/相机-IMU 时间对齐尚未标定。
+> 重写）；当前系统仍为 stock 内核，未刷 RT；轴/零偏/相机-IMU 时间对齐尚未标定。2026-12-28 起系统已装 chrony（`rtcsync`），RMS offset 约 1 ms。
 > 接线图见 [hardware/v6_imu_bar/imu_pi5_wiring.png](../hardware/v6_imu_bar/imu_pi5_wiring.png)，
-> 引脚/接线说明见 [imu.md](imu.md)，v6 机械安装见
+> 引脚/接线说明见 [imu.md](imu.md)，v6.3.3 机械安装见
 > [hardware/v6_imu_bar/README.md](../hardware/v6_imu_bar/README.md)。
 
 ## 1. 结论先行：先测 FIFO 与 SPI 事务，再决定要不要 RT
@@ -95,7 +95,7 @@ ICM-45686 --SPI0(mode0, /dev/spidev0.0)--> Pi 5 RP1 --(PCIe)--> spidev(userspace
   写 `0xA258 |= 1`（`0x61`）后 raw 立即递增。`0x58` 保持默认 `0x04`。
 - 修复：`_configure()` 每次 start 读-改-写 `0xA258 |= 0x01`；用“先写回
   `0xA258=0x60` 模拟上电复位，再 start”验证恢复（`A258→0x61`，raw 递增）。
-- 修复后 8 MHz 10 s（`--period-ms 5 --stats`，`runs/imu/after_fix_8mhz_10s.json`）：
+- 修复后 8 MHz 10 s（`--period-ms 5 --stats`，工作区根 `runs/imu/after_fix_8mhz_10s.json`，下同）：
   `samples=32158`、`rate=3215.35 Hz`、FIFO 全 0 错误、`max_fifo_count=46`、
   `timestamp_fallback_batches=0`、`effective_ratio=1.0`、`delta_raw min/p50/max=19/20/20`、
   `zero_delta_count=0`、`wrap_count=10`；`loop p50=4.999 p95=5.055 p99=6.949 max=20.74 ms`、
@@ -135,7 +135,7 @@ ICM-45686 --SPI0(mode0, /dev/spidev0.0)--> Pi 5 RP1 --(PCIe)--> spidev(userspace
   `HPF bypass`；配置键 `imu.gyro_ui_lpf` / `imu.accel_ui_lpf`，默认 `odr/32`
   （100 Hz）；`bypass` 可关闭。
 - **反平衡 ABBA**（4×2 s bypass 与 4×2 s 100 Hz 交错，桌面 DSH 负载，`--period-ms 1`；
-  见 `runs/opt_20261225/imu_noise/abba_*.json`）：加速度计 std 中位数
+  见 `../runs/opt_20261225/imu_noise/abba_*.json`）：加速度计 std 中位数
   `0.0435/0.0449/0.0443 → 0.0195/0.0208/0.0189 m/s²`（约降 52–57%）；陀螺
   `0.00619/0.00376/0.00499 → 0.00386/0.00216/0.00226 rad/s`（约降 38–55%）。
   8 段全部 `overflow_events=0`、`timestamp_fallback_batches=0`、`max_fifo_count<=58`。

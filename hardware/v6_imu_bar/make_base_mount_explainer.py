@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-"""v6.3.1 底板固定解释图（历史图）：沉台、加强耳、M3 六角母-母 22mm 螺柱 + 垫片(<1mm)。
+"""v6.3.3 底板固定解释图：单面顶沉台、加强耳、M3 六角母-母 22mm 螺柱 + 垫片(<1mm)、底面全平。
 
-当前 v6.3.2 已改为上下双面垫片槽，最新核对图见 make_washer_pocket_views.py 生成的
-camera_mount_80_v632_washer_pockets.png；本脚本仅用于复现历史 v6.3.1 解释图。
+v6.3.2 曾试加底面 Ø7.4×0.4 浅槽，因悬空打印已取消；v6.3.3 恢复单面顶沉台方案。
+最新核对图见 make_washer_pocket_views.py 生成的 camera_mount_80_v633_washer_pockets.png。
 """
 import math
 import os
@@ -123,7 +123,7 @@ im = Image.new('RGB', (W, H), PAPER)
 d = ImageDraw.Draw(im)
 
 # ---------------- header ----------------
-text(d, 40, 20, 'v6.3.1 底板固定到底怎么装？一张图看懂沉台、加强耳和 22 mm 螺柱', 28, INK, True, 'la', 'H1')
+text(d, 40, 20, 'v6.3.3 底板固定到底怎么装？一张图看懂沉台、加强耳和 22 mm 螺柱', 28, INK, True, 'la', 'H1')
 text(d, 40, 62, '你的硬件：M3 六角母-母 22 mm 螺柱 + M3 螺丝/垫片（外径≈7、内径≈4、厚<1 mm）。标称 128×38×48；含 8 个加强耳最大 128×41.2×48。单位 mm。', 15, DIM, False, 'la', 'H2')
 d.line([36, 96, W - 36, 96], fill=GREY, width=2)
 
@@ -134,7 +134,7 @@ rect(d, 32, 896, 1768, 1328, fill=(253, 252, 248), outline=(205, 205, 210), widt
 
 # ================= Panel A =================
 text(d, 54, 122, 'A 俯视放大：一个安装孔改了什么', 20, INK, True, 'la', 'A-title')
-text(d, 54, 152, '左边是改前 v6.3，右边是改后 v6.3.1（局部放大，不是整块板）', 14, GREY, False, 'la', 'A-sub')
+text(d, 54, 152, '左边是改前 v6.3，右边是改后 v6.3.3（沿用 v6.3.1 单面沉台；局部放大，不是整块板）', 14, GREY, False, 'la', 'A-sub')
 
 # left: before
 text(d, 72, 186, '改前（v6.3）：只有 Ø4.0 通孔', 16, INK, True, 'la', 'A-left-title')
@@ -152,7 +152,7 @@ text(d, 72, 412, '• 原设计：孔心距前/后板边只有 4.0 mm；', 14, I
 text(d, 72, 438, '  螺丝+垫片直接压在板面上，没有沉台。', 14, INK, False, 'la', 'A-l2')
 
 # right: after
-text(d, 470, 186, '改后（v6.3.1）：沉台 + 加强耳', 16, INK, True, 'la', 'A-right-title')
+text(d, 470, 186, '改后（v6.3.3）：沉台 + 加强耳', 16, INK, True, 'la', 'A-right-title')
 cx, cy, s = 630, 320, 14.0
 circle(d, cx, cy, 5.6 * s, fill=TAN, outline=TAN_D, width=2)   # ear Ø11.2
 rect(d, 470, 212, 810, 376, fill=TAN)                         # erase ear top outline
@@ -239,16 +239,16 @@ d.line([(cx - r_thru, y_base_bot + eng_top), (cx + r_thru, y_base_bot + eng_top)
 # bottom screw M3x8: head below chassis, shank through chassis, hidden in standoff
 rect(d, cx - r_head, y_ch_bot, cx + r_head, y_ch_bot + 2.3 * Sb, fill=(150, 158, 168), outline=(70, 76, 86), width=2)
 rect(d, cx - r_thru, y_ch_top, cx + r_thru, y_ch_bot, fill=(164, 172, 182), outline=(70, 76, 86), width=2)
-bottom_eng = 6.0 * Sb
+bottom_eng = 5.0 * Sb
 dashed(d, (cx - r_thru, y_ch_top), (cx - r_thru, y_ch_top - bottom_eng), (70, 76, 86), 2, 5, 4)
 dashed(d, (cx + r_thru, y_ch_top), (cx + r_thru, y_ch_top - bottom_eng), (70, 76, 86), 2, 5, 4)
 d.line([(cx - r_thru, y_ch_top - bottom_eng), (cx + r_thru, y_ch_top - bottom_eng)], fill=(70, 76, 86), width=2)
 
 # left labels + leaders
-text(d, 884, 304, 'M3×12 螺丝（从上往下）', 14, INK, True, 'la', 'B-screw')
+text(d, 884, 304, 'M3×14 螺丝（从上往下；浅螺纹改 M3×12）', 14, INK, True, 'la', 'B-screw')
 leader(d, (1088, 318), (cx - r_head - 3, y_head_top + 10), GREY, 2)
 text(d, 884, 352, '垫片 OD≈7 / ID≈4', 14, INK, True, 'la', 'B-washer1')
-text(d, 884, 374, '厚<1 mm，落座后低于板面约 0.6–1.1 mm', 13, GREY, False, 'la', 'B-washer2')
+text(d, 884, 374, '厚<1 mm，落座后低于板面约 0.7–1.1 mm', 13, GREY, False, 'la', 'B-washer2')
 leader(d, (1134, 386), (cx - r_washer - 2, y_washer_top + 5), GREY, 2)
 text(d, 884, 438, '沉台 Ø7.4、深 1.6', 14, INK, True, 'la', 'B-cb')
 leader(d, (1042, 448), (cx - r_cb + 2, y_base_top + 10), GREY, 2)
@@ -272,16 +272,16 @@ text(d, 1402, 472, '底板 8.0 mm；沉台底以下余 6.4 mm', 13, INK, False, 
 dim_v(d, y_base_top, y_base_bot, 1620, '8.0', 'left', DIM, 13)
 dim_v(d, y_base_bot, y_ch_top, 1690, '22', 'left', DIM, 13)
 text(d, 1642, 560, 'h=22', 13, DIM, True, 'lm', 'B-h22')
-text(d, 884, 846, '提醒：沉台深 1.6 是未知垫片厚度时留的余量；你的垫片 <1 mm，所以会低于板面约 0.6–1.1 mm。', 13, RED, True, 'la', 'B-note')
+text(d, 884, 846, '提醒：沉台深 1.6 是未知垫片厚度时留的余量；你的垫片 <1 mm（按 0.5–0.9），会低于板面约 0.7–1.1 mm。', 13, RED, True, 'la', 'B-note')
 
 # ================= Panel C =================
 text(d, 56, 906, 'C 三句话记住 + 高度标尺', 20, INK, True, 'la', 'C-title')
 y = 944
-y = para(d, 56, y, '① 沉台：在底板顶面向下挖 Ø7.4、深 1.6 的浅圆坑，把垫片放进坑里；M3×12 螺丝从上面穿过底板、拧进下方螺柱。', 15, 930, INK, False, 5, 'C-1')
+y = para(d, 56, y, '① 沉台：在底板顶面向下挖 Ø7.4、深 1.6 的浅圆坑，把垫片放进坑里；M3×14 螺丝从上面穿过底板、拧进下方螺柱（柱内螺纹浅改 M3×12）。底面全平。', 15, 930, INK, False, 5, 'C-1')
 y += 6
-y = para(d, 56, y, '② 你的垫片厚 <1 mm：放进 1.6 深的沉台后，垫片顶面比板面低约 0.6–1.1 mm；螺丝头仍露出板面，压紧不受影响。若想垫片接近平齐，可把沉台改浅到约 1.0–1.1 mm（不影响装配）。', 15, 930, INK, False, 5, 'C-2')
+y = para(d, 56, y, '② 你的垫片厚 <1 mm（按 0.5–0.9）：放进 1.6 深的沉台后，垫片顶面比板面低约 0.7–1.1 mm；螺丝头仍露出板面，压紧不受影响。若想垫片接近平齐，可把沉台改浅到约 1.0–1.1 mm（不影响装配）。', 15, 930, INK, False, 5, 'C-2')
 y += 6
-y = para(d, 56, y, '③ 螺柱在底板下方：M3 六角母-母 22 mm 螺柱夹在支架底面和车底板之间；上面 M3×12+垫片拧入螺柱上端，下面 M3×8 穿过车底板拧入螺柱下端。六角外形在板外，所以不用挖六角沉槽；要防转可量对边再加。', 15, 930, INK, False, 5, 'C-3')
+y = para(d, 56, y, '③ 螺柱在底板下方：M3 六角母-母 22 mm 螺柱夹在支架底面和车底板之间（底面全平，直接压柱顶）；上面 M3×14+垫片拧入螺柱上端（柱内螺纹浅改 M3×12），下面 M3×8 穿过车底板拧入螺柱下端。六角外形在板外，所以不用挖六角沉槽；要防转可量对边再加。', 15, 930, INK, False, 5, 'C-3')
 y += 6
 y = para(d, 56, y, '④ 加强耳：只是 8 个孔周围各一个 Ø11.2 圆耳，向外最多凸 1.6 mm；不是整块板加宽。', 15, 930, INK, False, 5, 'C-4')
 y += 8

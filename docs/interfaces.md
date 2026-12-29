@@ -1,5 +1,7 @@
 # 接口与数据契约
 
+> **适用**：Pi ↔ Host 接口契约；2026-12-29 对齐 v6.3.3（SyncMode 2026-12-28 起为 live 默认）。Host 内部实现（SGBM/检测/点云/ROS2）以 Host 仓库 `macos-pc/docs/` 为准；本文相关小节只作契约索引。
+
 本文件是"阶段一前必须定死"的那份契约。改这里之前先改代码里的 dataclass 和测试。
 
 ## 1. 坐标、单位、符号
@@ -191,12 +193,12 @@ FusedDisparity(disp, valid, source: uint8 HxW, stats: dict)
 
 算力相关的三项：
 
-- `sgbm.num_disparities`：dataclass 默认 96（必须是 16 的倍数）；`pc640*.yaml` 同时设 `min_depth_m: 0.5`，实际自动取 N=80，自动值优先。
+- `sgbm.num_disparities`：dataclass 默认 96（必须是 16 的倍数）；Host `configs/pc640*.yaml` 同时设 `min_depth_m: 0.5`，实际自动取 N=80，自动值优先。
 - `sgbm.min_depth_m` / `sgbm.max_disparities`：>0 时按 `f*B/Z` 自动算视差范围（向上取 16 的倍数，
   上限 max_disparities，默认 256），解决"96 只够测到 ~1 m"的近距盲区；0 = 关闭自动。
 - `sgbm.postprocess`：`none | median | wls`，默认 none。median 用 3/5 中值去孤立尖刺并补 1 px 洞
   （`median_ksize`）；wls 是边缘感知滤波（`wls_lambda` / `wls_sigma_color`，需 opencv-contrib）。
-  两者都会改变"有效像素"的定义，默认关；实测数据见 runbook §3.2。
+  两者都会改变"有效像素"的定义，默认关；实测数据见 Host `macos-pc/docs/latency_optimization.md` 与 `macos-pc/docs/live_tuning.md`。
 - `sgbm.fuse_texture_gate`：默认 `false`。融合阶段是否再按 5×5 局部纹理卡一道门；SGBM 已经按
   `texture_threshold` 过滤过，重复卡会把通过左右一致性的点也丢掉（640×480 实测 32% → 16%）。
 - `sgbm.scale`：`(0,1]`，0.5 = 半分辨率匹配后视差上采样；要求 `min_disparity=0`。
@@ -209,6 +211,6 @@ FusedDisparity(disp, valid, source: uint8 HxW, stats: dict)
 - `pointcloud.voxel_size_m`：默认 0.03；`0` 关闭体素降采样。
 - `stream.width` / `stream.height`：推流尺寸（0 = 原样）。默认由 ISP 把整幅 1640×1232 缩到
   640×480，Python 不再 `INTER_AREA`；`camera.isp_output: false` 可回退到旧路径。带宽从 1640 的
-  174 KB/帧降到 640 的 49 KB/帧；PC 的 `camera.width/height` 必须改成同一尺寸，否则分辨率检查
+  174 KB/帧降到 640 的约 24–33 KB/帧（实测；早期估算 49 KB/帧）；PC 的 `camera.width/height` 必须改成同一尺寸，否则分辨率检查
   会拒绝或校正错位。
 - `camera.scaler_crop`：可选 `[x, y, w, h]`，sensor 全阵列坐标，x/y 可为 0，宽高必须为正；默认 `null` 全视场，只用于两目视场轻微不齐，不替代标定。

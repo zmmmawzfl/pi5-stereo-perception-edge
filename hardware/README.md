@@ -1,16 +1,19 @@
 # 双目 IMX219 基线支架
 
+> **归档说明（2026-12-29）**：本文件描述旧版参数化支架（v4/v5/旧 v6，含 5,208 面 fpc_down 旧件与 264 面旧压板），**不再是当前打印件**。当前唯一主打印件是 [`hardware/v6_imu_bar/`](v6_imu_bar/README.md) 的 **v6.3.3**（8,804 面 / 4,364 顶点 / 55.58 cm³，底面全平、顶面 Ø7.4×1.6 沉台）；旧同名 STL 已改名 `stl/legacy_*`，避免与 v6.3.3 同名混淆。
+
+
 ![80 mm 排线朝下支架](../docs/images/camera_mount_80_fpc_down.png)
 
 参数化基线支架，默认 80 mm。它**不是万能外壳**：孔位、板厚、镜头中心偏移都要按你手头的模组实测后改参数。
 
-> **当前主打印件（2026-12-29）不是本文件的旧 fpc_down 件，而是 `hardware/v6_imu_bar/` 的 v6.3.2 车架版主体 + `imu_bar_plate.stl` 小压板**（标称 128×38×48，+8×Ø11.2 加强耳最大 128×41.2×48；8×M3 双面垫片槽：Ø3.6 通孔 + 顶 Ø7.4×1.6 + 底 Ø7.4×0.4，适配 M3 六角母-母 22mm 螺柱 + 上 M3×14 / 下 M3×8 或 M3×5；IMU 平放托盘、无需支撑；未打印试装；详见 `hardware/v6_imu_bar/README.md` 与 `camera_mount_80_v632_washer_pockets.png`）。本文件保留旧版参数化支架的尺寸/历史说明，不要按本文件 §10 打旧件。
+> **当前主打印件（2026-12-29）不是本文件的旧 fpc_down 件，而是 `hardware/v6_imu_bar/` 的 v6.3.3 车架版主体 + `imu_bar_plate.stl` 小压板**（标称 128×38×48，+8×Ø11.2 加强耳最大 128×41.2×48；8×M3 顶面垫片沉台 Ø7.4×1.6 + Ø3.6 通孔，底面全平；8,804 面/55.58 cm³；上 M3×14/M3×12 备用、下 M3×8、M3×5 仅适合车底板≤2 mm；v6.3.2 底槽已取消）。本文件保留旧版参数/尺寸/torque 说明，仅作历史归档；**不要按本文件打印旧件**。
 
 默认版本：**fpc_down**：板相对 v4 转 90°、排线朝底板，
 立板下方开 16×3.5 过线斜槽；PCB 仍由 4 个 Ø6.5 立柱**架空 1.0 mm**，
 M2×8 机牙螺钉从正面穿过 PCB 与立柱，拧进**立板背面的六角螺母**，可反复拆装。
 
-> **推荐打印件**：**fpc_down 件** `stl/camera_mount_b80_fpc_down.stl`（§10，PETG）。
+> **历史旧件（勿打印）**：`stl/camera_mount_b80_fpc_down.stl`（旧 fpc_down 件，§10，PETG）；当前推荐改用 v6.3.3（`hardware/v6_imu_bar/`）。
 > 旧 v4 默认件 `b60/b80/b100` 的 STL 已删除；`stack`（§8）与 `lid`（§9）是旧结构上的冻结变体，
 > 不再作为主线，也不再打印。
 
@@ -85,7 +88,7 @@ M2×8 机牙螺钉从正面穿过 PCB 与立柱，拧进**立板背面的六角�
 | `make_fpc_figure.py` | 重画 `../docs/images/camera_mount_80_fpc_down.png`（排线朝下版的剖面 + 正视） |
 | `make_fpc_views.py` | 重画 `../docs/images/camera_mount_80_fpc_down_dims.png`（带尺寸的孔位图：整体正视 + 单板正/背面 + 孔位表） |
 | `render_stl.py` | 无 X 的机器上出 STL 预览 PNG（z-buffer 光栅化，多零件可各自上色） |
-| `stl/camera_mount_b80_fpc_down.stl` | **当前主线**：80 mm 排线朝下版（板转 90° + 立板过线斜槽），见 §10 |
+| `stl/camera_mount_b80_fpc_down.stl` | **历史旧件（勿打印）**：80 mm 排线朝下版（5,208 面）；当前主线见 `hardware/v6_imu_bar/` v6.3.3 |
 | `stl/camera_mount_b80_stack.stl` | 旧 v4 结构的 80 mm 叠装版（已冻结），见 §8 |
 | `stl/pi5_tray_b80.stl` | 旧 v4 结构配套的 Pi 5 托盘（已冻结），见 §8 |
 | `stl/camera_mount_b80_lid.stl` | 旧 v4 结构的顶盖版（已冻结），见 §9 |
@@ -230,7 +233,7 @@ PCB 正面在 `y = +2.5`，立板背面在 `y = -6.0`，螺母槽从 `-4.05` 到
 | v2 | 2026-11-21 午 | M2 自攻盲孔 | 能拧住，但拆几次就滑牙 |
 | v3 | 2026-11-21 晚 | M2 机牙 + 背面螺母，架空 3.2 | 当时误以为排线座在背面；架空过高、悬垂多 |
 | v4 | 2026-11-21 | M2 机牙 + 背面螺母，架空 1.0 + M2×8 | 旧主线，已退役；旧 STL 不再打印 |
-| v5 | 2026-11-26 | v4 + 板转 90°、立板下方开 16×3.5 过线斜槽（`-D fpc_down=1`） | 排线朝下能穿到背面；当前 `fpc_down` 默认设计，见 §10 |
+| v5 | 2026-11-26 | v4 + 板转 90°、立板下方开 16×3.5 过线斜槽（`-D fpc_down=1`） | 排线朝下能穿到背面；历史旧件（5,208 面），当前主线见 v6_imu_bar v6.3.3 |
 
 设计边界：
 
@@ -246,7 +249,7 @@ PCB 正面在 `y = +2.5`，立板背面在 `y = -6.0`，螺母槽从 `-4.05` 到
 ## 8. Pi 5 托盘 + 叠装（可选，独立 STL；已冻结）
 
 > **状态：可选变体，非主线，默认不打印。**
-> 项目主线只用 §4 的独立相机支架（当前 `stl/camera_mount_b80_fpc_down.stl`；旧 v4 三件已删）。本节/§9 的集成件先冻结，
+> 历史阶段主线只用 §4 的独立相机支架（`stl/camera_mount_b80_fpc_down.stl` 为旧件；当前主线见 `v6_imu_bar/` v6.3.3）。本节/§9 的集成件先冻结，
 > 等「采集 → 传输 → 校正 → SGBM → 点云 → ROS 2」整条链路完全跑通后再回到这里。
 > `camera_mount.scad` 的 `stack=0、lid=0` 是默认值，所以独立支架的几何不受这两节影响
 >（旧 v4 三件已删；需要旧图时用 `-D fpc_down=0` 重导，3944 个三角面逐个相同）。
@@ -303,7 +306,7 @@ openscad -o stl/camera_mount_b80_stack.stl -D stack=1 camera_mount.scad
   距 Pi 板面 8.4 mm、距相机条底板 6 mm 进风缝。
   代价：拆走相机后 Pi 就没风了。要让风扇留在托盘上，把 `camera_mount.scad` 的 `/* [Stack] */` 里那 4 个风扇立柱
   挪到 `pi_tray.scad` 的板顶面即可（立柱高要 ≥ 20 + Pi 板面 12.6 = 32.6，现有 40 mm 够）。
-- **叠装后三脚架 1/4-20 孔被托盘挡住**，够不到云台螺钉 —— 叠装是桌面/固定台形态；要上三脚架就拆回单条（当前用 `camera_mount_b80_fpc_down.stl`）。
+- **叠装后三脚架 1/4-20 孔被托盘挡住**，够不到云台螺钉 —— 叠装是桌面/固定台形态；要上三脚架就拆回单条（旧方案用 `camera_mount_b80_fpc_down.stl`；当前主件为 `v6_imu_bar/` v6.3.3）。
 - **Pi 孔位不对称**（孔距 58×49、离板边 3.5 → 相对板中心 x=−39/+19、y=±24.5），托盘只有一个正确朝向；
   走线想换边就改 `pi_flip=1` 重导一份（整板掉头 180°）。
 - 风扇按 40×40×20、孔距 32×32 写的；孔距不同改 `fan_hole`，厚度不同只影响螺钉长度（M3×35 = 风扇 20 + 立柱 6 + 底板里 9）。
@@ -312,7 +315,7 @@ openscad -o stl/camera_mount_b80_stack.stl -D stack=1 camera_mount.scad
 ## 9. Pi 5 盒子 + 相机当顶盖（2026-11-22，可选；已冻结）
 
 > **状态：可选变体，非主线，默认不打印。**
-> 项目主线只用 §4 的独立相机支架（当前 `stl/camera_mount_b80_fpc_down.stl`；旧 v4 三件已删）。本节的盒子/顶盖先冻结（§8 同理），
+> 历史阶段主线只用 §4 的独立相机支架（`stl/camera_mount_b80_fpc_down.stl` 为旧件；当前主线见 `v6_imu_bar/` v6.3.3）。本节的盒子/顶盖先冻结（§8 同理），
 > 等「采集 → 传输 → 校正 → SGBM → 点云 → ROS 2」整条链路完全跑通后再回到这里。
 > 这些参数默认关（`lid=0`），所以独立支架的几何不受本节影响 —— 旧 v4 三件已删；需要旧图时用 `-D fpc_down=0` 重导
 >（3944 个三角面逐个相同；仅为历史复现）。
@@ -405,7 +408,7 @@ openscad -o stl/pi5_box_b80.stl                                         pi_box.s
 
 ## 10. 排线朝下 + 立板过线槽（2026-11-26，Pi 放支架背面用）
 
-> **状态：当前默认设计。** 旧 v4 支架与对应标定参数不再适用；换件后必须不带 `--rotate` 重新标定 640 与 1640（§10.4）。
+> **状态：历史归档（旧 v5/fpc_down，5,208 面；已被 `hardware/v6_imu_bar/` v6.3.3 取代，勿打印）。** 旧 v4 支架与对应标定参数不再适用；换件后必须不带 `--rotate` 重新标定 640 与 1640（§10.4）。
 
 ![排线朝下版：左边是单台相机的剖面，右边是板转 90° 后的正视](../docs/images/camera_mount_80_fpc_down.png)
 
@@ -474,7 +477,7 @@ openscad -o stl/camera_mount_b80_fpc_down.stl -D 'fpc_down=1' camera_mount.scad
    避免树脂积在槽顶固化、把 3.5 的有效高度吃掉；
 4. **后固化要足**：欠固化蠕变更严重；也别过烤，过固化更脆；
 5. **孔和槽**：Ø2.4 在树脂里常缩到 2.2，仍按 §5 用手拧 **2.5 mm 钻头**通孔；六角槽逐个试塞 M2 螺母；
-6. **力矩减半**：≤0.15–0.2 N·m（PETG 是 0.3–0.5），四颗对角分两次拧，别用电动批；
+6. **装配力矩**：本支架装配按 0.05–0.1 N·m（PETG 的 M2 螺钉额定/上限约 0.3–0.5 N·m，只用于强度余量估算）；四颗对角分两次拧，别用电动批；
 7. **防晒**：装好后喷一层哑光漆（灰/黑）挡 UV；别放暴晒的窗台。
 
 #### PETG 这一侧怎么选
@@ -525,7 +528,7 @@ openscad -o stl/camera_mount_b80_fpc_down.stl -D 'fpc_down=1' camera_mount.scad
 | 立柱环压 PCB | π/4×(6.5²−2.8²)=**27.0 mm²**，8 颗 | 0.5–0.9 kN | 实际先由 FR4 板屈服，仍远高于 M2 的夹紧力 |
 | 螺母槽后墙冲剪 | 六角周长 14.9 × 4.05 = **60 mm²**，8 颗 | 1.2–2.1 kN | 槽深 1.9 只比螺母厚 0.3，真正承力的是槽顶 |
 
-M2 钢螺钉 0.3–0.5 N·m 对应夹紧力约 150–300 N，两处塑料都留了 **4 倍以上** 余量。真正的短板是
+M2 钢螺钉按额定/上限 0.3–0.5 N·m 估算夹紧力约 150–300 N（只用于强度余量校核）；实际装配仍按 §5 用 0.05–0.1 N·m。两处塑料都留了 **4 倍以上** 余量。真正的短板是
 **FDM 层间强度**（层与层之间最弱），所以 §5 仍然推荐 PETG、壁 4 圈、别把支架当提手。
 
 **③ 斜槽削掉的地方有加强筋接着。** z 8–11.5 这段截面从 34×6=204 mm² 降到 18×6=108 mm²（−47%），
@@ -552,10 +555,10 @@ M2 钢螺钉 0.3–0.5 N·m 对应夹紧力约 150–300 N，两处塑料都留�
 ```bash
 cd hardware
 # 支架主体（含 IMU 托盘、排针贯穿槽、压板螺柱；130×38×48，5208 三角面）
-openscad -o stl/camera_mount_b80_fpc_down_imu.stl -D 'fpc_down=1' -D 'imu_mount=1' camera_mount.scad
+openscad -o stl/legacy_camera_mount_b80_fpc_down_imu.stl -D 'fpc_down=1' -D 'imu_mount=1' camera_mount.scad
 
 # 上压板（单独平放打印；27.74×17.94×2.0，264 三角面）
-openscad -o stl/imu_clamp_plate.stl -D 'fpc_down=1' -D 'imu_mount=1' -D 'imu_part=1' camera_mount.scad
+openscad -o stl/legacy_imu_clamp_plate.stl -D 'fpc_down=1' -D 'imu_mount=1' -D 'imu_part=1' camera_mount.scad
 
 # 只作装配预览（主体+压板并排；不是打印件）
 openscad -o /tmp/imu_flat_assembled.stl -D 'fpc_down=1' -D 'imu_mount=1' -D 'imu_part=2' camera_mount.scad
@@ -625,4 +628,4 @@ openscad -o /tmp/imu_flat_assembled.stl -D 'fpc_down=1' -D 'imu_mount=1' -D 'imu
   再用卡尺复核板厚（`imu_t`）、排针长/塑胶厚和元件高度。
 - **坐标/标定**：模块丝印 X/Y/Z 轴方向与相机外参需在装机后按 `docs/imu.md` 记录，先做静态 1 g / 探针，
   再做相机-IMU 外参标定；不要直接把本图当作轴对齐证明。
-- 带尺寸示意图可用 `hardware/make_imu_flat_views.py` 重新生成（输出 `docs/images/camera_mount_80_imu_flat_dims.png`）。
+- 带尺寸示意图可用 `v6_imu_bar/make_imu_flat_views.py` 重新生成（输出 `hardware/v6_imu_bar/camera_mount_80_imu_flat_dims.png`；旧 `docs/images/` 同名文件为历史）。

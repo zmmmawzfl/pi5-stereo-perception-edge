@@ -44,7 +44,7 @@
 
 ### 1.3 保留/禁止占用的 GPIO
 
-- 0/1：保留（HAT ID）；8/9/10/11：SPI0 / IMU（CS/SCLK/MISO/MOSI）；12/13：内核 pwm-2chan；22 可作 IMU 可选 INT1（本仓库哑铃/IMU 文档）。
+- 0/1：保留（HAT ID）；8/9/10/11：SPI0 / IMU（CS/SCLK/MISO/MOSI）；12/13：内核 pwm-2chan；GPIO25（物理 Pin 22）可作 IMU 可选 INT1（见 `docs/imu.md`）。
 - 电机用 17/18/22/23 不冲突。编码器引脚 20/21、26/27 仅预留，MD-AT8236 V1.0 实物无编码器输出，暂不读取。
 
 ### 1.4 接线检查（断电操作）
@@ -192,7 +192,7 @@ dry-run 实测输出（2026-12-29）：
 - bench 无真实底盘：Host `tools/nav2_goal.py` + `cmd_vel_bridge.py`（默认 `tcp://10.42.0.1:5560` 或配置）把 `/cmd_vel` 转 ZMQ；Pi `cmd_vel_drive.py` 接收。bench 的 `/odom` 来自 `fake_base`，**不是真实里程计**。
 - 当前无编码器/IMU 融合里程计、无闭环速度控制、无真实底盘 TF；不要据 fake odom 做真实导航。
 - Host bridge 默认限幅 0.6 m/s、1.5 rad/s 与 Pi 默认 0.35/1.2 不一致；真实底盘时建议两侧对齐，或仅依赖 Pi 更严限制。
-- 真实底盘 Nav2 仍缺：里程计（编码器/视觉/IMU）、真实外参、定位/地图与闭环；见 `docs/ROS2.md` 与根 `PROJECT_PLAN.md`。
+- 真实底盘 Nav2 仍缺：里程计（编码器/视觉/IMU）、真实外参、定位/地图与闭环；见 Host `macos-pc/docs/ROS2.md` 与工作区根 `PROJECT_PLAN.md`。
 
 ## 8. 常见问题
 
@@ -218,5 +218,5 @@ dry-run 实测输出（2026-12-29）：
 - 配置：`configs/drive/motor_at8236.yaml`
 - 代码：`pi/drive/`、`pi/tools/`
 - 测试：`tests/test_at8236_drive.py`、`test_drive_config.py`、`test_diff_drive.py`、`test_motor_controller.py`、`test_motor_probe.py`、`test_cmd_vel_drive.py`
-- Host 侧：`docs/ROS2.md`（cmd_vel 桥接）、`docs/ROS2.md` Nav2 bench 说明
-- 根文档：`../PROJECT_PLAN.md`、`../RESULTS_ARCHIVE.md`
+- Host 侧：Host `macos-pc/docs/ROS2.md`（cmd_vel 桥接）、Host `macos-pc/docs/ROS2.md` Nav2 bench 说明
+- 根文档：`../../PROJECT_PLAN.md`、`../../RESULTS_ARCHIVE.md`

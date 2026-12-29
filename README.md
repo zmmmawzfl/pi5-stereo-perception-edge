@@ -12,9 +12,9 @@
 - JPEG 编码 + ZMQ 发布；
 - 可选手动曝光/增益，关闭 AE 后用于真值验收和弱纹理 A/B；
 - 可选 IMU 接口（ICM-45686 SPI0：探针/时序、`pi.tools.imu_stream` ZMQ PUB `:5561` 默认 200 Hz，Host `pc.ros2.imu_node` 发布 `/imu/data`；默认关闭，未接 VIO/导航）；
-- MD-AT8236 V1.0 双路电机驱动（2×7 排针，无编码器/ENA/STBY；实物接线图 [docs/images/motor_at8236_wiring.png](docs/images/motor_at8236_wiring.png)）：真值表底层、差速混控、看门狗/斜坡控制器 + `motor_probe`/`cmd_vel_drive`（默认 dry-run，真实输出需三条件联锁；见 [docs/motor_drive.md](docs/motor_drive.md)；尚未接真实电机/编码器）；
+- MD-AT8236 V1.0 双路电机驱动（2×7 排针，无编码器/ENA/STBY；实物接线图 [docs/images/motor_at8236_wiring.png](docs/images/motor_at8236_wiring.png)）：真值表底层、差速混控、看门狗/斜坡控制器 + `motor_probe`/`cmd_vel_drive`（默认 dry-run，真实输出需三条件联锁；见 [docs/motor_drive.md](docs/motor_drive.md)；真实电机尚未上电；MD-AT8236 V1.0 模块无编码器）；
 - 棋盘格采集、装配体检、录制和诊断工具；
-- 可选 15 / 30 / 40 fps 配置。
+- 可选 15 / 18 / 30 / 40 fps 配置（18/15 Hz 为 A/B 实验档，见配置表）。
 
 ## 架构
 
@@ -44,7 +44,7 @@ IMX219 的 1640×1232 是 2×2 合并全视场模式，支持宽帧率范围；�
 
 默认档让 ISP 把整幅 1640×1232 缩到 640×480：视场不变，只是分辨率降低，缩放由 PiSP 硬件完成。需要对比旧路径时，把 `camera.isp_output` 设为 `false`，主输出会回到 1640×1232，再由发布端 `INTER_AREA` 缩放。
 
-`hardware/` 包含支架 STL、装配说明和尺寸图；**当前主打印件在 [hardware/v6_imu_bar/](hardware/v6_imu_bar/README.md)**：v6.3.2 车架版主体（标称 128×38×48，+8×Ø11.2 加强耳最大 128×41.2×48；8×M3 双面垫片槽：Ø3.6 通孔+顶Ø7.4×1.6+底Ø7.4×0.4；IMU 平放托盘、整组 +4、无需支撑；适配 M3 六角母-母 22mm 螺柱 + 上 M3×14 / 下 M3×8 或 M3×5）+ 小压板（6.0×26.5×3.0）；前/后组装法、三轮+Ø25 万向轮核对见该 README，**尚未打印试装**；`hardware/README.md` 里的旧 fpc_down 件仅保留历史说明，不再作为主打印件。换支架、换镜头或动过相机后必须重新标定。
+`hardware/` 包含支架 STL、装配说明和尺寸图；**当前主打印件在 [hardware/v6_imu_bar/](hardware/v6_imu_bar/README.md)**：v6.3.3 车架版主体（标称 128×38×48，+8×Ø11.2 加强耳最大 128×41.2×48；8×M3 顶面垫片沉台 Ø7.4×1.6 + Ø3.6 通孔，**底面全平**；IMU 平放托盘、整组 +4、无需支撑；适配 M3 六角母-母 22mm 螺柱 + 上 M3×14（柱内螺纹浅改 M3×12）/ 下 M3×8（M3×5 仅适合车底板≤2 mm）；8,804 面/55.58 cm³）+ 小压板（6.0×26.5×3.0，260 面）；前/后组装法、三轮+Ø25 万向轮核对见该 README，**尚未打印试装**；`hardware/README.md` 里的旧 fpc_down 件（含 `hardware/stl/` 同名旧 STL 5,208 面）仅保留历史说明，不再作为主打印件。换支架、换镜头或动过相机后必须重新标定。
 
 ## 安装
 
@@ -79,7 +79,7 @@ python -m pi.tools.capture_calib \
   --out data/recordings/calib_board --target 20 --attempts 600
 ```
 
-当前 fpc_down 支架不需要 `--rotate`；旧 v4 竖基线才使用 90°。采集完成后把目录交给 Host 标定，流程见 Host 的 [标定文档](https://github.com/zmmmawzfl/pi5-stereo-perception-host/blob/main/docs/calibration_capture.md)。
+当前 v6.3.3 车架版（fpc_down 布局）不需要 `--rotate`；旧 v4 竖基线才使用 90°。采集完成后把目录交给 Host 标定，流程见 Host 的 [标定文档](https://github.com/zmmmawzfl/pi5-stereo-perception-host/blob/main/docs/calibration_capture.md)。
 
 ## 推流
 
@@ -125,10 +125,12 @@ Host 先起订阅端，再起 Edge；PUB/SUB 不保留历史。默认帧端口 5
 
 | 配置 | 用途 |
 |---|---|
-| `configs/pi_stream640_live.yaml` | 30 fps、10 ms 配对门限、ISP 直出 640，默认 |
-| `configs/pi_stream640_live30.yaml` | 30 fps A/B 副本 |
+| `configs/pi_stream640_live.yaml` | 30 fps、10 ms 配对门限、ISP 直出 640、libcamera SyncMode，默认 |
+| `configs/pi_stream640_live30.yaml` | 30 fps A/B 副本（P 环） |
 | `configs/pi_stream640_live40.yaml` | 40 fps，曝光约 25 ms，低光更暗 |
-| `configs/pi_stream640.yaml` | 更保守的 15 fps 基线 |
+| `configs/pi_stream640_18.yaml` | 18 Hz A/B 实验档（P 环、max_skew_ms=1000 宽门限；非主线） |
+| `configs/pi_stream640_sync15.yaml` | 15 Hz A/B 实验档（P 环、max_skew_ms=1000 宽门限；非主线） |
+| `configs/pi_stream640.yaml` | 旧 15 fps 保守基线（历史；当前默认用 live 30 fps） |
 
 ## 参考性能
 
@@ -154,6 +156,18 @@ Host 先起订阅端，再起 Edge；PUB/SUB 不保留历史。默认帧端口 5
 - MD-AT8236 V1.0 驱动（2026-12-29 按实物核对；2×7 排针、无编码器/ENA/STBY）目前只有 dry-run、单测与离线链路验证，真实电机尚未上电试转；接线见 `docs/motor_drive.md` 与 `docs/images/motor_at8236_wiring.png`。真实输出必须同时满足 `backend=lgpio`、配置 `enable_motors: true`、命令行 `--enable`，首次上电必须架空车轮、小占空比、手边可断电。
 - IMU 原始流已验证（4 s 805 条、201 Hz、Host 0 坏消息）；Host 已有可选姿态/零偏估计（`pc/imu/attitude.py`、`imu_node --estimate-orientation/--remove-gyro-bias`）与可选语义 SLAM 偏航融合。相机已恢复并实测 30 fps + SyncMode（skew 中位 -0.017 ms、p95 0.028 ms）；IMU 与相机同时带载、轴/零偏/安装外参标定、`/imu/data` 接入 robot_localization/Nav2 仍待做。
 
+## Makefile 快捷目标
+
+| 目标 | 作用 |
+|---|---|
+| `make help` | 列出全部目标 |
+| `make test` | `unittest discover` 跑全部 Pi 侧测试 |
+| `make day1` | 第一天时间戳基线（无相机时 synthetic） |
+| `make service` | 前台启动采集/同步/推流（默认 `configs/pi_stream640_live.yaml`） |
+| `make service-bg` / `make service-stop` | 后台启动/停止 Pi 服务 |
+| `make motor-probe` | MD-AT8236 安全探针（默认 dry-run） |
+| `make drive-dry` | ZMQ→电机 dry-run 接收端（默认 `tcp://127.0.0.1:5560`） |
+
 ## 文档
 
 - [接口与坐标](docs/interfaces.md)
@@ -165,4 +179,4 @@ Host 先起订阅端，再起 Edge；PUB/SUB 不保留历史。默认帧端口 5
 - [MD-AT8236 V1.0 双路电机驱动（接线图 / dry-run / 真实输出联锁）](docs/motor_drive.md)
 - [Host 文档](https://github.com/zmmmawzfl/pi5-stereo-perception-host)
 - [支架与硬件](hardware/README.md)
-- [v6 平放 IMU 托盘与打印说明](hardware/v6_imu_bar/README.md)
+- [v6.3.3 车架版打印说明](hardware/v6_imu_bar/README.md)
