@@ -318,6 +318,8 @@ for i in range(len(BOXES)):
             issues.append('OVERLAP %r %r' % (t1, t2))
 panels = {'A': (32, 110, 842, 880), 'B': (862, 110, 1768, 880), 'C': (32, 896, 1768, 1328)}
 for tag, bb in BOXES:
+    if str(tag).startswith('H'):
+        continue  # 顶部标题/副标题横跨面板上方，不属于 A/B/C 面板
     x0, y0_, x1, y1_ = bb
     cy_ = (y0_ + y1_) / 2
     if cy_ < 890:

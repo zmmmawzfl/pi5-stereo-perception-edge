@@ -74,6 +74,13 @@ class HardwareV633Tests(unittest.TestCase):
             self.assertIn(token, readme)
         self.assertIn('M3×5 仅适合车底板≤2 mm', readme)
         self.assertIn('已取消', readme)
+        for token in ('12.3–12.7', '12.8–13.6', '4.1–4.5', '无底垫片', '加底垫片'):
+            self.assertIn(token, readme)
+        self.assertNotIn('12.3–13.1', readme)
+        fig = (HW / 'make_washer_pocket_views.py').read_text(encoding='utf-8')
+        self.assertIn('12.3–12.7', fig)
+        self.assertIn('12.8–13.6', fig)
+        self.assertNotIn('12.3–13.1', fig)
 
     def test_self_check_cli_passes(self):
         buf = io.StringIO()
