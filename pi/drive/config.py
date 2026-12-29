@@ -84,7 +84,7 @@ class DrivePinConfig:
 
 @dataclass(frozen=True)
 class EncoderPinConfig:
-    """编码器 A/B 相引脚（仅预留；本轮软件不读取）。"""
+    """编码器 A/B 相引脚（仅预留；MD-AT8236 V1.0 无编码器输出，本轮软件不读取）。"""
 
     a: int
     b: int

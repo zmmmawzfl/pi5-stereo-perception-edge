@@ -1,5 +1,9 @@
 # -*- coding: utf-8 -*-
-"""v6.3.1 底板固定解释图：沉台、加强耳、M3 六角母-母 22mm 螺柱 + 垫片(<1mm)。"""
+"""v6.3.1 底板固定解释图（历史图）：沉台、加强耳、M3 六角母-母 22mm 螺柱 + 垫片(<1mm)。
+
+当前 v6.3.2 已改为上下双面垫片槽，最新核对图见 make_washer_pocket_views.py 生成的
+camera_mount_80_v632_washer_pockets.png；本脚本仅用于复现历史 v6.3.1 解释图。
+"""
 import math
 import os
 import re

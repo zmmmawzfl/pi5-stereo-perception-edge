@@ -265,7 +265,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     if mode.armed:
         print(
             f"{PREFIX} 警告: 真实输出已启用（backend=lgpio, armed=True）；请确认轮子悬空/模块架空、"
-            "急停可达、电池 5–12V 与共地已接好；seconds 到点或 SIGINT/SIGTERM 会自动滑行停车",
+            "急停可达、电池 VM 5–17V、VCC 3.3V 与共地已接好；seconds 到点或 SIGINT/SIGTERM 会自动滑行停车",
             file=sys.stderr, flush=True)
     if abs(duty) > cfg.max_duty + 1e-12:
         print(

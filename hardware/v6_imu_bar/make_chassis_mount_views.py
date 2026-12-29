@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
-"""v6.3.1 车架安装示意图：128×195 小车底板（24×30 孔组）+ 支架 8×M3 垫片沉头孔 / 加强耳 / 22mm 螺柱抬高方案。"""
-import os, math
+"""v6.3.2 车架安装示意图：128×195 小车底板（24×30 孔组）+ 支架 8×M3 双面垫片槽 / 加强耳 / 22mm 螺柱抬高方案。"""
+import os, math, re
 from PIL import Image, ImageDraw, ImageFont
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -56,9 +56,22 @@ def marker(d, x, y, n, color=RED, r=10):
 def circle(d, x, y, r, fill=None, outline=None, width=2):
     d.ellipse([x-r,y-r,x+r,y+r], fill=fill, outline=outline, width=width)
 
+def wrap_text(d, s, f, max_w):
+    lines = []
+    for raw in s.split('\n'):
+        toks = re.findall(r'[A-Za-z0-9Øø×≈\-–—+./%()（）<>=_:;]+|.', raw)
+        cur = ''
+        for t in toks:
+            if cur and d.textlength(cur + t, font=f) > max_w:
+                lines.append(cur.rstrip()); cur = t.lstrip()
+            else:
+                cur += t
+        lines.append(cur.rstrip())
+    return lines
+
 im = Image.new('RGB', (W, H), PAPER); d = ImageDraw.Draw(im)
-text(d, 36, 18, 'v6.3.1 车架安装图：128×195 小车底板上的 24×30 孔组 → 支架 8×M3 垫片沉头孔 + 加强耳', 28, INK, True)
-text(d, 36, 62, '底板标称 128×38×8（+8×Ø11.2 加强耳，最大 128×41.2×8）：Ø3.6 通孔 + Ø7.4×1.6 垫片沉台；适配 M3 六角母-母 22mm 螺柱 + M3 螺丝/垫片（外径≈7/内径≈4）；单位 mm', 14, DIM)
+text(d, 36, 18, 'v6.3.2 车架安装图：128×195 小车底板上的 24×30 孔组 → 支架 8×M3 双面垫片槽 + 加强耳', 28, INK, True)
+text(d, 36, 62, '底板标称 128×38×8（+8×Ø11.2 加强耳，最大 128×41.2×8）：Ø3.6 通孔 + 顶面 Ø7.4×1.6 / 底面 Ø7.4×0.4 垫片槽（中间余 6.0）；适配 M3 六角母-母 22mm 螺柱 + M3×14 上 / M3×8 或 M3×5 下；单位 mm', 14, DIM)
 d.line([36, 94, W-36, 94], fill=GREY)
 
 # ================= Panel A: chassis top view =================
@@ -165,15 +178,15 @@ dim_h(d, BXp(-64), BXp(-52), BYp(-30)+34, '12', 10, TAN_D, False)
 dim_v(d, BYp(8), BYp(4), BXp(64)+20, '4', 10, TAN_D, 'right')
 dim_v(d, BYp(4), BYp(-26), BXp(64)+20, '30', 10, RED, 'right')
 dim_v(d, BYp(-26), BYp(-30), BXp(64)+20, '4', 10, TAN_D, 'right')
-text(d, 690, 420, '孔：X=±52 / ±28（即车底板 x=12/36/92/116）；Y=+4 / -26；8×M3 垫片沉头孔 = Ø3.6 通孔 + Ø7.4×1.6 沉台 + Ø11.2 加强耳', 11, INK, True)
-text(d, 690, 444, '沉台外壁 1.9；外侧 4 孔（X=±52，x=12/116）建议装 22mm 六角母-母螺柱（或 10–15mm 柱）；内侧 4 孔可空或补螺丝；前角 3×3 倒角。', 10, DIM)
+text(d, 690, 420, '孔：X=±52 / ±28（即车底板 x=12/36/92/116）；Y=+4 / -26；8×M3 双面垫片槽 = Ø3.6 通孔 + 顶 Ø7.4×1.6 + 底 Ø7.4×0.4 + Ø11.2 加强耳', 11, INK, True)
+text(d, 690, 444, '槽外壁 1.9，中间余板厚 6.0；外侧 4 孔（X=±52，x=12/116）建议装 22mm 六角母-母螺柱（或 10–15mm 柱）；内侧 4 孔可空或补螺丝；前角 3×3 倒角。', 10, DIM)
 text(d, 690, 480, '前组安装：把支架前缘放到车底板 y≈16.4 → 孔落 y≈20.4 / 50.4（x=12/36/92/116）', 12, INK)
 text(d, 690, 504, '后组安装：把支架前缘放到 y≈138.3 → 孔落 y≈142.3 / 172.3（同 8 孔；相机仍朝前）', 12, INK)
 text(d, 690, 528, '孔距 24（内/外）× 30（前后排）；前/后缘各留 4mm，加强耳再凸 1.6；车底板孔 Ø3.5；M3 通孔 Ø3.6 留 0.6 余量', 10, DIM)
 
 # ================= Panel C: side elevation =================
 text(d, 690, 566, 'C  侧面安装高度（沿 +X 看；左=车头；图示 h=22：M3 六角母-母 22mm 螺柱）', 18, INK, True)
-text(d, 690, 590, '支架底板 128×38×8（加强耳前后各凸1.6）；顶面 Ø7.4×1.6 垫片沉台；h=22 时镜头 z=52、总高 70；直接锁 h=0：z=30、总高 48', 11, DIM)
+text(d, 690, 590, '底板 128×38×8（加强耳前后各凸1.6）；双面垫片槽 顶1.6/底0.4（中间余6.0）；h=22 时镜头 z≈52、总高≈70（底垫片凸出另加0.1–0.5）；直接锁 h=0：≈30 / 48', 11, DIM)
 SY0, Ss = 1040.0, 5.4
 def CXY(y): return 735.0 + y * Ss
 def CZ(z): return SY0 - z * Ss
@@ -189,19 +202,26 @@ rect(d, CXY(14.8), CZ(30), CXY(16.4), CZ(22), fill=(226,205,160), outline=TAN_D,
 rect(d, CXY(54.4), CZ(30), CXY(56.0), CZ(22), fill=(226,205,160), outline=TAN_D, width=1)
 rect(d, CXY(16.4), CZ(30), CXY(54.4), CZ(22), fill=(226,205,160), outline=TAN_D, width=2)
 text(d, CXY(35.0), CZ(26.0), '底板 128×38×8', 9, TAN_D, True, 'mm')
+# 双面垫片槽（示意）：顶 1.6 / 底 0.4
+for sy in (20.4, 50.4):
+    rect(d, CXY(sy)-20, CZ(30), CXY(sy)+20, CZ(28.4), fill=PAPER, outline=None)
+    rect(d, CXY(sy)-20, CZ(22.4), CXY(sy)+20, CZ(22), fill=PAPER, outline=None)
+    d.line([CXY(sy)-20, CZ(28.4), CXY(sy)+20, CZ(28.4)], fill=TAN_D, width=1)
+    d.line([CXY(sy)-20, CZ(22.4), CXY(sy)+20, CZ(22.4)], fill=TAN_D, width=1)
 # standoffs at y=20.4 and 50.4, z=0..22 (hex M3 female-female)
 for sy in (20.4, 50.4):
     rect(d, CXY(sy)-15, CZ(22), CXY(sy)+15, CZ(0), fill=STEEL, outline=(95,100,108), width=1)
     d.line([(CXY(sy), CZ(22)), (CXY(sy), CZ(0))], fill=(70,74,82), width=2)
-    # bottom screw M3x8 from under chassis into standoff
-    rect(d, CXY(sy)-7, CZ(0)+1, CXY(sy)+7, CZ(0)+9, fill=(70,74,82), outline=None)
-    # top screw M3x12 + washer (in counterbore) into standoff
-    rect(d, CXY(sy)-6, CZ(31.8), CXY(sy)+6, CZ(30.2), fill=(70,74,82), outline=None)
-    rect(d, CXY(sy)-10, CZ(30.2), CXY(sy)+10, CZ(30.0), fill=(246,246,248), outline=GREY, width=1)
-    d.line([(CXY(sy), CZ(31.0)), (CXY(sy), CZ(16))], fill=(70,74,82), width=2)
-text(d, CXY(50.4)+19, CZ(36.0), '上：M3×12+垫片', 9, DIM, True, 'la')
+    # bottom screw from under chassis into standoff (head below chassis z=-3)
+    rect(d, CXY(sy)-7, CZ(-3)-7, CXY(sy)+7, CZ(-3), fill=(70,74,82), outline=None)
+    d.line([(CXY(sy), CZ(-4)), (CXY(sy), CZ(5))], fill=(70,74,82), width=2)
+    # top screw M3x14 + washer seated on top counterbore floor (z=28.4) into standoff
+    rect(d, CXY(sy)-19, CZ(29.2), CXY(sy)+19, CZ(28.4), fill=(246,246,248), outline=GREY, width=1)
+    rect(d, CXY(sy)-7, CZ(31.5), CXY(sy)+7, CZ(29.2), fill=(70,74,82), outline=None)
+    d.line([(CXY(sy), CZ(29.2)), (CXY(sy), CZ(15.5))], fill=(70,74,82), width=2)
+text(d, CXY(50.4)+22, CZ(36.0), '上：M3×14+垫片', 9, DIM, True, 'la')
 text(d, CXY(50.4)+19, CZ(14.0), '22mm 螺柱', 9, DIM, True, 'la')
-text(d, CXY(50.4)+19, CZ(5.0), '下：M3×8', 9, DIM, True, 'la')
+text(d, CXY(50.4)+19, CZ(5.0), '下：M3×8（薄底板 M3×5）', 9, DIM, True, 'la')
 text(d, CXY(20.4)-20, CZ(10.0), 'M3 柱', 9, DIM, True, 'ra')
 # camera plate & lens at raised height: plate local z=6..48 -> 28..70; lens z=30+22=52
 rect(d, CXY(24.4), CZ(70), CXY(30.4), CZ(28), fill=(214,186,126), outline=TAN_D, width=2)
@@ -227,19 +247,20 @@ text(d, CXY(35)-8, CZ(6), '（10–15mm 柱净空 4–9）', 8, GREEN_D, False, 
 d.line([36, 1128, W-36, 1128], fill=GREY)
 notes = [
  '孔位来源：2026-12-26 两张 128×195 底板图复核（像素拟合 ±0.2mm）：前组 24×30 孔 x≈12/36/92/116、y≈20.4/50.4；后组同 x、y≈142.3/172.3。',
- 'v6.3.1 底板固定：8×M3 垫片沉头孔 = Ø3.6 通孔 + 顶面 Ø7.4×1.6 沉台（实测垫片 OD≈7/ID≈4）；孔心距前后缘仅4mm，故加 Ø11.2 加强耳（前后各凸1.6，最大外形128×41.2；沉台外壁1.9，底板余厚6.4）。',
+ 'v6.3.2 底板固定：8×M3 双面垫片槽 = Ø3.6 通孔 + 顶面 Ø7.4×1.6 + 底面 Ø7.4×0.4（中间余 6.0；实测垫片 OD≈7/ID≈4/厚<1）；孔心距前后缘仅4mm，故加 Ø11.2 加强耳（前后各凸1.6，最大外形128×41.2；槽外壁1.9）。',
  '前组安装：支架名义前缘对车底板 y≈16.4 → 孔 y≈20.4/50.4；加强耳最前缘约 y≈14.8（仍在车底板轮廓内）；镜头 y≈20、基线80、巡线槽54露出；支架盖住前部 TT 电机孔/万向轮下排孔。',
- '当前方案：M3 六角母-母 22mm 螺柱在底板下方，先由车底板下 M3×8 锁入柱下端，再把加强耳压在柱顶；上方 M3×12+垫片放入 Ø7.4×1.6 沉台拧入柱上端（约4.6mm 入柱；M3×14≈6.6mm；M3×10≈2.6mm 偏短）。h=22 → 镜头 z=52、总高70、净空22mm；10–15mm 柱 → z=40–45、总高58–63。',
+ '当前方案：M3 六角母-母 22mm 螺柱在底板下方；上方 M3×14+顶/底垫片拧入柱上端（入柱 6.2–7.0mm，需柱内螺纹≥7.5 或通孔；不够则改 M3×12 入柱 4.2–5.0）；下方穿过车底板（按3mm）拧入柱下端：M3×8 入柱约5mm；M3×5 仅车底板≤2mm 时够 3mm（3mm 底板只剩2mm 偏短）。h=22 名义镜头 z≈52、总高≈70、净空22；底垫片凸出 0.1–0.5mm，实际再 +0.1–0.5。',
  '后组备选：支架前缘对 y≈138.3 → 孔 y≈142.3/172.3；相机仍朝前、前部全露出；但盖住后部370电机/6612驱动区，同样需柱抬高。',
- '注意：沉台/加强耳按手工测量设计；打印前复核垫片 OD/厚、螺柱对边与螺纹深度、车底板厚度/孔位，纸样对孔试装；直接锁 h=0 仍可用（镜头 z=30/总高48）。模型 camera_mount.scad（chassis_mount=1 默认）。',
+ '注意：垫片槽/加强耳按手工测量设计；打印前复核垫片 OD/厚、螺柱对边与内螺纹深度、车底板厚度/孔位，纸样对孔试装；直接穿车底板+螺母也可用 M3×14（底板3mm/垫片0.5–0.9/螺母2.4 需 12.4–13.2mm），h=0 时镜头≈30/总高≈48；模型 camera_mount.scad（chassis_mount=1 默认）。',
 ]
-yy = 1148
+yy = 1144
 for sline in notes:
-    text(d, 40, yy, sline, 11, INK)
-    yy += 25
+    for ln in wrap_text(d, sline, font(11), W - 84):
+        text(d, 40, yy, ln, 11, INK)
+        yy += 22
 
 # legend line
-text(d, 40, 1318, '图例：红=本次使用的 8×M3 沉头孔（Ø7.4 沉台/Ø3.6 通孔；车底板已有 24×30 孔组）；浅棕耳=Ø11.2 加强耳；蓝=万向轮 23×29 孔；灰虚线=被支架覆盖的 TT/370 电机孔；绿=镜头/基线。', 11, GREY)
+text(d, 40, 1318, '图例：红=本次使用的 8×M3 双面垫片槽孔（顶 Ø7.4×1.6 / 底 Ø7.4×0.4 / Ø3.6 通孔；车底板已有 24×30 孔组）；浅棕耳=Ø11.2 加强耳；蓝=万向轮 23×29 孔；灰虚线=被支架覆盖的 TT/370 电机孔；绿=镜头/基线。', 11, GREY)
 
 im.save(OUT, optimize=True)
 print('wrote', OUT, im.size)

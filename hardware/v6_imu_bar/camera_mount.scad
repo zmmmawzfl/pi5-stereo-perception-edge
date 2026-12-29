@@ -10,7 +10,7 @@
 // 通孔是 Ø2.4 水平孔，顶部做了 45° 泪滴，避免 FDM 把孔顶拉塌成椭圆。
 // 打印前务必用卡尺量你手头的板：孔距、孔径、板厚、排线座高度、镜头中心偏移。
 // 基线 = 两个镜头中心距离，不是两块 PCB 边缘距离。
-// 四种形态同一个文件：默认 128x38 车架版（chassis_mount=1，适配 128x195 小车底板的 24x30 孔组，8 个 M3 垫片沉头孔）；
+// 四种形态同一个文件：默认 128x38 车架版（chassis_mount=1，适配 128x195 小车底板的 24x30 孔组，8 个 M3 双面垫片沉头孔）；
 // chassis_mount=0 退回旧 130x38 独立版本；stack=1 与 Pi 托盘叠装；lid=1 当 Pi 5 盒子顶盖（底板放大到 132x70 + 两条排线槽）；
 // fpc_down=1 排线朝下 + 立板过线槽（Pi 放在支架后面）。stack/lid/fpc_down 互斥/可叠加，默认关掉；chassis_mount 默认开。
 
@@ -80,13 +80,14 @@ tripod_trap_d = 13;     // 1/4-20 六角螺母对角间隙（按你的螺母实�
 tripod_trap_h = 5.6;    // 螺母槽深；底板 8mm，留 2.4mm 顶
 
 /* [Chassis mount：128×195 小车底板（24×30 孔组，M3）] */
-chassis_mount = 1;       // 1 = 车架版（默认）：底板宽 128（与车底板齐平）+ 8 个 M3 垫片沉头孔（前排或后排 24×30 孔组通用）；0 = 旧 130×38 独立版
+chassis_mount = 1;       // 1 = 车架版（默认）：底板宽 128（与车底板齐平）+ 8 个 M3 双面垫片沉头孔（前排或后排 24×30 孔组通用）；0 = 旧 130×38 独立版
 chassis_mount_len = 128; // 小车底板宽 128；原独立版底板 130 宽，车架版收窄到 128
 chassis_hole_d = 3.6;    // M3 通孔（Ø3.0 螺杆 + 0.6 间隙；垫片内径约 4.0 仍能压住孔口）
 chassis_washer_od = 7.0; // 2026-12-29 用户实测 M3 垫片外径约 7.0 mm（手工测量）
 chassis_washer_clear = 0.4; // 沉台直径余量：7.0 + 0.4 = 7.4
 chassis_washer_d = chassis_washer_od + chassis_washer_clear; // 沉台直径 7.4
-chassis_washer_depth = 1.6; // 垫片沉台深度（常见 M3 垫片厚 0.5–1.5；从底板顶面向下）
+chassis_washer_depth = 1.6; // 顶面垫片沉台深度（从底板顶面向下；放螺丝头垫片，也给 M3×14 留长度）
+chassis_washer_depth_bottom = 0.4; // 底面垫片沉台深度（从底板底面向内）：底座垫片厚 <1 mm，槽浅于垫片，让垫片凸出 0.1–0.6 mm 压住下方螺柱/车底板，同时给垫片定位；余下中间板厚 = 8-1.6-0.4 = 6.0
 chassis_pad_d = 11.2;    // 孔周加强耳直径：孔心距前/后缘仅 4.0，加耳后沉台外壁 (11.2-7.4)/2 = 1.9 mm
 chassis_hole_x_out = 52; // 外侧孔 X（底板中心为 0；对应车底板 x=12/116，即 ±52）
 chassis_hole_x_in = 28;  // 内侧孔 X（对应车底板 x=36/92，即 ±28）；内外间距 24
@@ -363,9 +364,9 @@ difference() {
 
     // 车架版（chassis_mount=1）：8 个 M3 垫片沉头孔，对准 128×195 小车底板的 24×30 孔组
     // （前组 y=20.4/50.4 或后组 y=142.3/172.3；x=12/36/92/116；见 README 与车架安装图）。
-    // 通孔 Ø3.6 过 M3 螺杆；顶面沉台 Ø7.4 × 深 1.6 放 M3 垫片（实测外径≈7.0/内径≈4.0）；
-    // 沉台坐在孔周加强耳 Ø11.2 内，外壁 1.9 mm。用于 M3 六角母-母 22 mm 螺柱：
-    // 上方 M3 螺丝+垫片穿过沉台拧进螺柱上端母头，螺柱下端母头由车底板下方螺丝锁紧。
+    // 通孔 Ø3.6 过 M3 螺杆；双面垫片沉台 Ø7.4：顶面深 1.6（螺丝头侧）、底面深 0.4（螺柱/车底板侧，
+    // 浅于 <1 mm 垫片，垫片凸出压紧下方）；中间余板厚 6.0；沉台坐在加强耳 Ø11.2 内，外壁 1.9 mm。
+    // 适配 M3 六角母-母 22 mm 螺柱 + M3×14 螺丝（上）/ M3×5 或 M3×8（下）；也可直接穿车底板 + M3 螺母。
     // 其余旧三脚架槽/六角槽/前侧孔保持删除。
     if (chassis_mount == 1)
         for (sx = [-1, 1], hx = [chassis_hole_x_out, chassis_hole_x_in])
@@ -374,6 +375,8 @@ difference() {
                     cylinder(h = base_t + 0.2, d = chassis_hole_d, $fn = 32);
                 translate([sx * hx, hy, base_t - chassis_washer_depth])
                     cylinder(h = chassis_washer_depth + 0.1, d = chassis_washer_d, $fn = 48);
+                translate([sx * hx, hy, -0.1])
+                    cylinder(h = chassis_washer_depth_bottom + 0.1, d = chassis_washer_d, $fn = 48);
             }
 
     if (stack_eff == 1) {
@@ -486,16 +489,18 @@ if (imu_mount == 1 && fpc_down == 0)
 if (chassis_mount == 1)
     echo(str("车架版：底板 ", base_len_eff, " × ", base_depth, " × ", base_t,
              "（+8×Ø", chassis_pad_d, " 加强耳，最大外形 ", base_len_eff, "×", base_depth + chassis_pad_d - 8, "）；",
-             "8×M3 通孔 Ø", chassis_hole_d, " + 顶面垫片沉台 Ø", chassis_washer_d, "×深", chassis_washer_depth,
-             "（沉台外壁 ", (chassis_pad_d - chassis_washer_d) / 2, "）；X=±", chassis_hole_x_out, "/±", chassis_hole_x_in,
+             "8×M3 通孔 Ø", chassis_hole_d, " + 双面垫片沉台 Ø", chassis_washer_d, "×顶深", chassis_washer_depth,
+             "/底深", chassis_washer_depth_bottom, "（中间余板厚 ", base_t - chassis_washer_depth - chassis_washer_depth_bottom,
+             "；沉台外壁 ", (chassis_pad_d - chassis_washer_d) / 2, "）；X=±", chassis_hole_x_out, "/±", chassis_hole_x_in,
              "，Y=+", chassis_hole_y_front, "/", chassis_hole_y_front - chassis_hole_row_dy,
              "（底板本地；前排距前缘 ", 8 - chassis_hole_y_front, "，后排距后缘 ",
              (chassis_hole_y_front - chassis_hole_row_dy) - base_y0,
              "）；对准 128×195 车底板 24×30 孔组：前组 y=20.4/50.4 或后组 y=142.3/172.3，x=12/36/92/116；",
-             "适配 M3 六角母-母 22mm 螺柱 + M3 螺丝/垫片（垫片实测外径≈7.0、内径≈4.0）"));
+             "适配 M3 六角母-母 22mm 螺柱（上 M3×14+垫片；下 M3×5 需车底板≤2mm，否则 M3×8）或直接穿车底板+螺母；垫片实测 OD≈7.0/ID≈4.0/厚<1mm"));
 if (chassis_mount == 1 && lid == 1)
     echo("警告：chassis_mount 与 lid 同时开会把 8 个 M3 孔也开到顶盖上，一般不要同时用");
 echo(str("PCB 架空 ", standoff_h, " mm，M2 ", screw_mode == 0 ? "自攻×8" : str("机牙×8 + 六角螺母×8（对边 ", nut_af, "，深 ", nut_h, "）"), "，孔距 ", hole_dx, "x", hole_dy));
-// 打印方向：底板贴床，立板朝上；螺母槽开口朝后（-Y），不需要在腔里塞支撑。
-// 支撑只加在两处：8 个立柱的圆柱下表面、底板中间 1/4-20 螺母槽的顶（≥5mm 跨度）。
+// 打印方向：底板贴床，立板朝上；螺母槽开口朝后（-Y），默认配置无需支撑。
+// v6.3.2 底面垫片沉台是 0.4mm 浅坑（开在贴床面）：前 2 层留空、第 3 层起为 Ø7.4 短桥，一般可直接桥接；
+// 其余深孔/槽（FPC 斜槽、IMU 盲孔等）均为自支撑或小跨距；切片器若提示悬垂，仅局部加支撑，不要全支撑。
 // 材料：PETG 优于 PLA（抗蠕变、刚性更好）；不要用柔性材料。
