@@ -153,7 +153,7 @@ Host 先起订阅端，再起 Edge；PUB/SUB 不保留历史。默认帧端口 5
 - 40 fps 曝光预算只有约 25 ms，低光噪声明显；默认 30 fps，弱光可退回 15 fps。
 - raw BGR 带宽高，只用于离线 A/B；生产默认 JPEG。
 - 更换镜头、支架或相机位置后必须重新标定。
-- MD-AT8236 V1.0 驱动（2026-12-30 按实物核对；2×7 排针、模块无编码器接口/ENA/STBY；电机自带 6-pin 编码器线本阶段不接）目前只有 dry-run、单测与离线链路验证，真实电机尚未上电试转；接线与线色见 `docs/motor_drive.md` 与 `docs/images/motor_at8236_wiring.png`。真实输出必须同时满足 `backend=lgpio`、配置 `enable_motors: true`、命令行 `--enable`，首次上电必须架空车轮、小占空比、手边可断电。
+- MD-AT8236 V1.0 驱动（2026-12-30 按实物核对；2×7 排针、模块无编码器接口/ENA/STBY；电机自带 6-pin 编码器线本阶段不接）2026-12-30 首次仅 Pi 侧接线时已通过 GPIO 高阻/无短路、lgpio 初始化与左右 5% 短时 PWM 检查（`docs/motor_drive.md` §5.3）；**模块无 ID、不能枚举，VM/电机未接，真实电机尚未上电试转**；接线与线色见 `docs/motor_drive.md` 与 `docs/images/motor_at8236_wiring.png`。真实输出必须同时满足 `backend=lgpio`、配置 `enable_motors: true`、命令行 `--enable`，首次上电必须架空车轮、小占空比、手边可断电。
 - IMU 原始流已验证（4 s 805 条、201 Hz、Host 0 坏消息）；Host 已有可选姿态/零偏估计（`pc/imu/attitude.py`、`imu_node --estimate-orientation/--remove-gyro-bias`）与可选语义 SLAM 偏航融合。相机已恢复并实测 30 fps + SyncMode（skew 中位 -0.017 ms、p95 0.028 ms）；IMU 与相机同时带载、轴/零偏/安装外参标定、`/imu/data` 接入 robot_localization/Nav2 仍待做。
 
 ## Makefile 快捷目标

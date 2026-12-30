@@ -72,7 +72,7 @@ d.line([(34, 90), (W - 34, 90)], fill=GREY, width=1)
 
 # ================= A: module pinout ===================
 text(d, 36, 108, 'A  模块 2×7 排针（面对丝印，上→下）', 17, INK, True, 'la', 'A-title')
-text(d, 36, 136, '两侧同名 VCC / VM / GND 任选一侧；文字颜色对应引脚网络', 11.5, GREY, False, 'la', 'A-sub')
+text(d, 36, 136, '两侧同名 VCC / VM / GND 任选一侧，另一侧空置正常；文字颜色对应引脚网络', 11.5, GREY, False, 'la', 'A-sub')
 bx0, by0, bx1, by1 = 170, 158, 470, 626
 rect(d, bx0, by0, bx1, by1, BOARD, BOARD_D, 3, radius=8)
 text(d, (bx0 + bx1) / 2, 276, 'MD-AT8236', 25, WHITE, True, 'mm', 'A-name')
@@ -134,7 +134,7 @@ for i, (col, clab, src, dst, desc, thick) in enumerate(rows):
 y = ry + len(rows) * rowh + 8
 y = wrapped(d, 608, y, '• 细红=Pi 3.3V→VCC、粗红=电池+→VM，两种红色不能混用；黑线细/粗最终共地。', 11, RED, 546, 17, False, 'B-n1')
 y = wrapped(d, 608, y + 2, '• 电机 6-pin 其余四线（蓝/黑/黄/绿）是编码器线，本阶段不接、各自绝缘；线色与 6-pin 顺序见 D 区。', 11, INK, 546, 17, False, 'B-n2')
-y = wrapped(d, 608, y + 2, '• 两侧 VCC/VM/GND 任选一侧，不要两侧接不同电压；Pin2/4 的 5V 严禁接 VCC。', 11, INK, 546, 17, False, 'B-n3')
+y = wrapped(d, 608, y + 2, '• 两侧 VCC/VM/GND 任选一侧，另一侧空置正常；不要两侧接不同电压；Pin2/4 的 5V 严禁接 VCC。', 11, INK, 546, 17, False, 'B-n3')
 
 # ================= C: Pi header ===================
 text(d, 1170, 108, 'C  Raspberry Pi 5 40-pin 排针', 17, INK, True, 'la', 'C-title')
