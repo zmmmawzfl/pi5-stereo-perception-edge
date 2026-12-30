@@ -12,7 +12,7 @@
 - JPEG 编码 + ZMQ 发布；
 - 可选手动曝光/增益，关闭 AE 后用于真值验收和弱纹理 A/B；
 - 可选 IMU 接口（ICM-45686 SPI0：探针/时序、`pi.tools.imu_stream` ZMQ PUB `:5561` 默认 200 Hz，Host `pc.ros2.imu_node` 发布 `/imu/data`；默认关闭，未接 VIO/导航）；
-- MD-AT8236 V1.0 双路电机驱动（2×7 排针，无编码器/ENA/STBY；实物接线图 [docs/images/motor_at8236_wiring.png](docs/images/motor_at8236_wiring.png)）：真值表底层、差速混控、看门狗/斜坡控制器 + `motor_probe`/`cmd_vel_drive`（默认 dry-run，真实输出需三条件联锁；见 [docs/motor_drive.md](docs/motor_drive.md)；真实电机尚未上电；MD-AT8236 V1.0 模块无编码器）；
+- MD-AT8236 V1.0 双路电机驱动（2×7 排针，模块无编码器接口/ENA/STBY；电机自带 6-pin 编码器线本阶段不接；含线色实物接线图 [docs/images/motor_at8236_wiring.png](docs/images/motor_at8236_wiring.png)）：真值表底层、差速混控、看门狗/斜坡控制器 + `motor_probe`/`cmd_vel_drive`（默认 dry-run，真实输出需三条件联锁；见 [docs/motor_drive.md](docs/motor_drive.md)；真实电机尚未上电）；
 - 棋盘格采集、装配体检、录制和诊断工具；
 - 可选 15 / 18 / 30 / 40 fps 配置（18/15 Hz 为 A/B 实验档，见配置表）。
 
@@ -38,7 +38,7 @@ Host 仓库：[pi5-stereo-perception-host](https://github.com/zmmmawzfl/pi5-ster
 - 两路 IMX219，80 mm 基线刚性支架；
 - 千兆有线连接到 Host；
 - 主动散热，避免长时间推流降频；
-- 可选：MD-AT8236 V1.0 双路电机驱动 + 5–17V 电池/稳压电源（接线见 [docs/motor_drive.md](docs/motor_drive.md) 与 [接线图](docs/images/motor_at8236_wiring.png)）。
+- 可选：MD-AT8236 V1.0 双路电机驱动 + 5–17V 电池/稳压电源 + 带 6-pin 编码器线的减速电机（本阶段只接电机红/白线；接线见 [docs/motor_drive.md](docs/motor_drive.md) 与 [接线图（含线色）](docs/images/motor_at8236_wiring.png)）。
 
 IMX219 的 1640×1232 是 2×2 合并全视场模式，支持宽帧率范围；原生 640×480 是中心裁切，视场明显变窄，不建议用它采集。
 
@@ -153,7 +153,7 @@ Host 先起订阅端，再起 Edge；PUB/SUB 不保留历史。默认帧端口 5
 - 40 fps 曝光预算只有约 25 ms，低光噪声明显；默认 30 fps，弱光可退回 15 fps。
 - raw BGR 带宽高，只用于离线 A/B；生产默认 JPEG。
 - 更换镜头、支架或相机位置后必须重新标定。
-- MD-AT8236 V1.0 驱动（2026-12-29 按实物核对；2×7 排针、无编码器/ENA/STBY）目前只有 dry-run、单测与离线链路验证，真实电机尚未上电试转；接线见 `docs/motor_drive.md` 与 `docs/images/motor_at8236_wiring.png`。真实输出必须同时满足 `backend=lgpio`、配置 `enable_motors: true`、命令行 `--enable`，首次上电必须架空车轮、小占空比、手边可断电。
+- MD-AT8236 V1.0 驱动（2026-12-30 按实物核对；2×7 排针、模块无编码器接口/ENA/STBY；电机自带 6-pin 编码器线本阶段不接）目前只有 dry-run、单测与离线链路验证，真实电机尚未上电试转；接线与线色见 `docs/motor_drive.md` 与 `docs/images/motor_at8236_wiring.png`。真实输出必须同时满足 `backend=lgpio`、配置 `enable_motors: true`、命令行 `--enable`，首次上电必须架空车轮、小占空比、手边可断电。
 - IMU 原始流已验证（4 s 805 条、201 Hz、Host 0 坏消息）；Host 已有可选姿态/零偏估计（`pc/imu/attitude.py`、`imu_node --estimate-orientation/--remove-gyro-bias`）与可选语义 SLAM 偏航融合。相机已恢复并实测 30 fps + SyncMode（skew 中位 -0.017 ms、p95 0.028 ms）；IMU 与相机同时带载、轴/零偏/安装外参标定、`/imu/data` 接入 robot_localization/Nav2 仍待做。
 
 ## Makefile 快捷目标
