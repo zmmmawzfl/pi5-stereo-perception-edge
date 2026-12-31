@@ -17,7 +17,7 @@ cd raspberry-pi   # 本机目录名；仓库名 pi5-stereo-perception-edge
 
 # 真实 ICM-45686（先确认 WHO_AM_I/FIFO 探针通过；默认 3200 Hz ODR）
 .venv/bin/python -m pi.tools.imu_stream \
-  --backend icm45686 --spi-bus 0 --spi-cs 0 --speed-hz 8000000 \
+  --backend icm45686 --spi-bus 0 --spi-cs 0 --speed-hz 4000000 \
   --odr-hz 3200 --max-fifo-records 64 --rate-hz 200 \
   --bind tcp://0.0.0.0:5561
 
@@ -166,7 +166,7 @@ odr_hz,rate_hz,stride,actual_hz,note
 - ICM 仅支持 3200/6400 Hz、±32 g、±4000 dps（与 `Icm45686Config` 一致）；
   `--odr-hz` 对 ICM 只接受 3200/6400。
 - **真实硬件已验证**（2026-12-25 复验）：
-  `--backend icm45686 --spi-bus 0 --spi-cs 0 --speed-hz 8000000 --bind tcp://127.0.0.1:5561 --rate-hz 200 --duration-s 5`
+  `--backend icm45686 --spi-bus 0 --spi-cs 0 --speed-hz 4000000 --bind tcp://127.0.0.1:5561 --rate-hz 200 --duration-s 5`
   → 4.004 s 发布 805 条、201.034 Hz、Host 解析 0 坏消息。
 - **时间戳/启动回归复验**（2026-12-25 22:02，恢复 `0xA258` 后）：3 s `--rate-hz 200`
   → `samples_read=9654`、`samples_published=604`、FIFO `overflow_events=0`、

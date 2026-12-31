@@ -67,6 +67,21 @@ class FakeTransport:
         self.close_calls += 1
 
 
+class StaleCountTransport(FakeTransport):
+    """First FIFO_COUNT read is stale (AN-000364 2.2); later reads are real."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fifo_count_reads = 0
+
+    def read_regs(self, reg, length):
+        if reg == 0x12:
+            self.fifo_count_reads += 1
+            if self.fifo_count_reads == 1:
+                return b"\x00\x00"
+        return super().read_regs(reg, length)
+
+
 class ShortDataTransport(FakeTransport):
     def read_regs(self, reg, length):
         if reg == 0x14:
@@ -87,6 +102,14 @@ class IcmFifoFixTest(unittest.TestCase):
         imu = Icm45686(transport, Icm45686Config(**cfg), clock_ns=clock)
         imu.start()
         return imu
+
+    def test_fifo_count_read_twice_uses_second_value(self):
+        transport = StaleCountTransport(fifo=_records(3))
+        imu = self._imu(transport)
+        samples = imu.read()
+        self.assertEqual(len(samples), 3)
+        self.assertEqual([s.seq for s in samples], [0, 1, 2])
+        self.assertGreaterEqual(transport.fifo_count_reads, 2)
 
     def test_empty_fifo_does_not_call_clock(self):
         transport = FakeTransport()

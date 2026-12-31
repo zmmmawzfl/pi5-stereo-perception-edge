@@ -187,14 +187,14 @@ ICM-45686 --SPI0(mode0, /dev/spidev0.0)--> Pi 5 RP1 --(PCIe)--> spidev(userspace
 
 # 真实模块空闲：先 4 MHz 确认 WHO_AM_I/FIFO，再 8 MHz
 .venv/bin/python -m pi.tools.imu_probe --backend icm45686 \
-  --spi-bus 0 --spi-cs 0 --speed-hz 8000000 --seconds 30 \
+  --spi-bus 0 --spi-cs 0 --speed-hz 4000000 --seconds 30 \
   --period-ms 5 --max-fifo-records 64 --stats --json > /tmp/imu_idle.json
 
 # 带载：stress-ng + 网络流量（ZMQ 30fps 推流 / iperf3 / scp 大文件）同时跑
 stress-ng --cpu 3 --io 2 --vm 1 --timeout 30m &
 iperf3 -c <Mac-IP> -t 1800 >/tmp/iperf.log 2>&1 &
 .venv/bin/python -m pi.tools.imu_probe --backend icm45686 \
-  --spi-bus 0 --spi-cs 0 --speed-hz 8000000 --seconds 600 \
+  --spi-bus 0 --spi-cs 0 --speed-hz 4000000 --seconds 600 \
   --period-ms 5 --max-fifo-records 64 --stats --json > /tmp/imu_loaded_64.json
 
 # 事务粒度对比：16 / 32 / 64 / 128，至少各跑空闲 + 重载，关注 fifo_data p99/max 与 overflow

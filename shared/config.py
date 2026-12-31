@@ -468,7 +468,7 @@ class ImuConfig:
     backend: str = "none"  # none | synthetic | icm45686
     spi_bus: int = 0
     spi_cs: int = 0
-    spi_speed_hz: int = 8_000_000
+    spi_speed_hz: int = 4_000_000  # 2027-01-01 当前接线：4 MHz 稳定；8 MHz 出错
     odr_hz: int = 3200
     accel_range_g: int = 32
     gyro_range_dps: int = 4000

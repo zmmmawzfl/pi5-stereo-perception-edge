@@ -1,7 +1,7 @@
 # IMU 接口（ICM-45686）
 
 这一层定义 IMU 数据接口、SPI 传输和一个可运行的探针。2026-12-25 已完成首次
-上电验证：4/8/24 MHz 均可读，8 MHz 连续 10 s FIFO 零错误，FIFO 硬件时间戳已
+上电验证：4/8/24 MHz 均可读，8 MHz 连续 10 s FIFO 零错误（2026-12-25；2027-01-01 重接后当前接线 8 MHz 失败、4 MHz 稳定→默认改 4 MHz），FIFO 硬件时间戳已
 启用并换算为 `timestamp_ns`。已提供独立发布工具 [`pi.tools.imu_stream`](imu_stream.md)
 （ZMQ PUB `:5561`，默认 200 Hz）→ Host `pc.ros2.imu_node` → ROS `/imu/data`；
 尚未接进 `pi.service` 的采集线程，也没有做 VIO、相机-IMU 时间对齐或标定。
@@ -109,7 +109,7 @@ cd raspberry-pi   # 或你的仓库 clone 目录
 真实模块：
 
 ```bash
-# 先 4 MHz 确认 WHO_AM_I/FIFO，再升到 8 MHz
+# 2027-01-01 当前接线：4 MHz 稳定；8 MHz 曾 WHO/FIFO 错，先别升
 .venv/bin/python -m pi.tools.imu_probe \
   --backend icm45686 --spi-bus 0 --spi-cs 0 --speed-hz 4000000 --seconds 2
 ```
@@ -125,7 +125,7 @@ cd raspberry-pi   # 或你的仓库 clone 目录
 .venv/bin/python -m pi.tools.imu_probe --backend synthetic --seconds 2 --period-ms 5 --stats
 # 真实模块：空载/重载各跑一次，比较 timing 字段；--max-fifo-records 可测 16/32/64/128
 .venv/bin/python -m pi.tools.imu_probe --backend icm45686 \
-  --spi-bus 0 --spi-cs 0 --speed-hz 8000000 --seconds 30 --period-ms 5 \
+  --spi-bus 0 --spi-cs 0 --speed-hz 4000000 --seconds 30 --period-ms 5 \
   --max-fifo-records 64 --stats --json
 ```
 
@@ -139,7 +139,7 @@ imu:
   backend: icm45686
   spi_bus: 0
   spi_cs: 0
-  spi_speed_hz: 8000000
+  spi_speed_hz: 4000000
   odr_hz: 3200
   accel_range_g: 32
   gyro_range_dps: 4000

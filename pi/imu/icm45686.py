@@ -94,7 +94,7 @@ class RegisterTransport(Protocol):
 class SpiTransport:
     """spidev wrapper; SPI mode 0, MSB first, /dev/spidevB.C."""
 
-    def __init__(self, bus: int = 0, cs: int = 0, speed_hz: int = 8_000_000,
+    def __init__(self, bus: int = 0, cs: int = 0, speed_hz: int = 4_000_000,
                  mode: int = 0) -> None:
         try:
             import spidev  # type: ignore
@@ -239,7 +239,7 @@ class Icm45686:
         self.timestamp_fallback_batches = 0
 
     @classmethod
-    def open_spi(cls, bus: int = 0, cs: int = 0, speed_hz: int = 8_000_000,
+    def open_spi(cls, bus: int = 0, cs: int = 0, speed_hz: int = 4_000_000,
                  config: Optional[Icm45686Config] = None) -> "Icm45686":
         return cls(SpiTransport(bus, cs, speed_hz), config)
 
@@ -397,7 +397,7 @@ class Icm45686:
             )
         return self._parse(b"".join(batches), total)
 
-    def _read_fifo_count(self) -> int:
+    def _read_fifo_count_once(self) -> int:
         raw = self.transport.read_regs(REG_FIFO_COUNTH, 2)
         if raw is None or len(raw) < 2:
             self.short_reads += 1
@@ -405,6 +405,11 @@ class Icm45686:
             got = 0 if raw is None else len(raw)
             raise ImuError(f"FIFO 计数读取不足：期望 2 字节，收到 {got}")
         return int.from_bytes(bytes(raw[:2]), "little")
+
+    def _read_fifo_count(self) -> int:
+        # AN-000364 2.2：FIFO_COUNT 的第一次读可能陈旧，连续读两次并取第二次。
+        self._read_fifo_count_once()
+        return self._read_fifo_count_once()
 
     def _flush_fifo(self) -> None:
         try:

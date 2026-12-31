@@ -92,7 +92,7 @@ imu:
   backend: none            # none | synthetic | icm45686
   spi_bus: 0               # /dev/spidev0.C
   spi_cs: 0
-  spi_speed_hz: 8000000    # 先 8 MHz，确认后再升到 24 MHz
+  spi_speed_hz: 4000000    # 2027-01-01 当前接线：4 MHz 稳定；8 MHz WHO/FIFO 错
   odr_hz: 3200             # ICM-45686 当前只支持 3200/6400
   accel_range_g: 32
   gyro_range_dps: 4000
