@@ -2,7 +2,7 @@
 # 配套代码：pi/drive/*、pi/tools/cmd_vel_drive.py、pi/tools/motor_probe.py
 # 文档：docs/motor_drive.md；主接线图：docs/images/motor_at8236_wiring.png；编码器/6-pin 分流图：docs/images/motor_encoder_wiring.png
 #
-# 实物核对（2026-12-29/30，图片 OCR + 丝印）：MD-AT8236 V1.0 模块无编码器接口、无 ENA/STBY；电机自带 6-pin 编码器线本阶段不接；
+# 实物核对（2026-12-29/30，图片 OCR + 丝印）：MD-AT8236 V1.0 模块无编码器接口、无 ENA/STBY；2026-12-31 电机+霍尔已接线并完成首次诊断（两根线待改，见 docs/motor_drive.md §5.4 / docs/gpio_wiring.md）；
 # 左侧 7 针（上→下）：AOUT2 / AOUT1 / BIN1 / BIN2 / VCC / VM / GND
 # 右侧 7 针（上→下）：GND / VM / VCC / AIN2 / AIN1 / BOUT1 / BOUT2
 # 规格：VM 5–17V；逻辑输入 VIN 0–5.25V；逻辑参考 VCC 0–4V；PWM 0–100kHz；单路额定 3A/峰值 6A。
@@ -14,7 +14,7 @@
 #   黄:   Pi 5 Pin 11 (GPIO17) → AIN1；绿: Pin 12 (GPIO18) → AIN2   （左电机 A）
 #   蓝:   Pi 5 Pin 15 (GPIO22) → BIN1；紫: Pin 16 (GPIO23) → BIN2   （右电机 B）
 #   粗红: 电池/稳压电源 +（5–17V）→ VM；粗黑: 电池 − → GND
-#   电机红(+)/白(−)：左→AOUT1/AOUT2；右→BOUT1/BOUT2；电机 6-pin 蓝/黑/黄/绿编码器线暂不接、各自绝缘（接法见编码器图与 docs/motor_drive.md §1.5）
+#   电机红(+)/白(−)：左→AOUT1/AOUT2；右→BOUT1/BOUT2；电机 6-pin 蓝/黑/黄/绿编码器线已接 Pi（2026-12-31 实测两根插错：左绿 Pin36→应 Pin40、右黄 Pin35→应 Pin37；见 docs/gpio_wiring.md §2）
 #   禁止用 Pi 5V/3.3V 给电机供电；接线前断电；首次上电架空车轮、小占空比、手边可断电。
 #   保留/占用 GPIO（BCM，禁止用于电机）：0/1（保留）、8/9/10/11（SPI0/IMU）、12/13（内核 pwm-2chan）。
 #
@@ -52,7 +52,7 @@ drive:
   pins:
     left: {in1: 17, in2: 18}    # AIN1=GPIO17(Pin11), AIN2=GPIO18(Pin12) → 左电机 A
     right: {in1: 22, in2: 23}   # BIN1=GPIO22(Pin15), BIN2=GPIO23(Pin16) → 右电机 B
-  # 编码器引脚：仅预留（模块无编码器接口；电机 6-pin 编码器线暂不接；本轮软件不读取、不占用、不参与闭环）；
+  # 编码器引脚：仅预留（模块无编码器接口；2026-12-31 已接线并完成只读诊断，软件仍不读取、不占用、不参与闭环；两根线待改见 docs/gpio_wiring.md §2）；
   # 数值为 BCM GPIO：left 20/21、right 26/27 = 物理 Pin 38/40/37/13；若以后接编码器再用，仍做范围/保留/冲突校验。
   # 线色（按电机照片图例，黄/绿 C1/C2 具体对应以实物通断为准）：左 黄→GPIO20(Pin38)、绿→GPIO21(Pin40)；右 黄→GPIO26(Pin37)、绿→GPIO27(Pin13)；蓝→Pi 3.3V、黑→Pi GND；直连 Pi，不接 AT8236。
   encoders:

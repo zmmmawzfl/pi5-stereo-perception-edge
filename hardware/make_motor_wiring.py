@@ -133,7 +133,7 @@ for i, (col, clab, src, dst, desc, thick) in enumerate(rows):
 
 y = ry + len(rows) * rowh + 8
 y = wrapped(d, 608, y, '• 细红=Pi 3.3V→VCC、粗红=电池+→VM，两种红色不能混用；黑线细/粗最终共地。', 11, RED, 546, 17, False, 'B-n1')
-y = wrapped(d, 608, y + 2, '• 电机 6-pin 其余四线（蓝/黑/黄/绿）是编码器线，本阶段不接、各自绝缘；线色与 6-pin 顺序见 D 区。', 11, INK, 546, 17, False, 'B-n2')
+y = wrapped(d, 608, y + 2, '• 电机 6-pin 其余四线（蓝/黑/黄/绿）是编码器线，接 Pi（2026-12-31 已接并实测，详见 docs/gpio_wiring.md）；线色与 6-pin 顺序见 D 区。', 11, INK, 546, 17, False, 'B-n2')
 y = wrapped(d, 608, y + 2, '• 两侧 VCC/VM/GND 任选一侧，另一侧空置正常；不要两侧接不同电压；Pin2/4 的 5V 严禁接 VCC。', 11, INK, 546, 17, False, 'B-n3')
 
 # ================= C: Pi header ===================
@@ -221,7 +221,7 @@ for i, (clab, col, func, note) in enumerate(mrows):
     text(d, mx + 246, y + 13, note, 10.5, GREY if '不接' in note else INK, False, 'lm', 'D-mn%d' % i)
 my = my + len(mrows) * 29 + 8
 my = wrapped(d, mx, my, '6-pin 座（按照片方向，Pin1→6）：Pin1 白(M−)、Pin2 黑(编码器−)、Pin3/4 黄/绿(C1/C2)、Pin5 蓝(3.3V)、Pin6 红(M+)。黄/绿具体 A/B 以实物/通断为准。', 10.8, INK, 382, 16, False, 'D-mn1')
-my = wrapped(d, mx, my + 2, '本阶段只用红/白两根电机线；蓝/黑/黄/绿四根编码器线各自绝缘，不要碰 VM 或电机输出；后续再用预留 GPIO 读取编码器。', 10.8, INK, 382, 16, False, 'D-mn2')
+my = wrapped(d, mx, my + 2, '红/白两根电机线接 AOUT/BOUT；蓝/黑/黄/绿编码器线接 Pi（2026-12-31 已接；当前接线见 docs/gpio_wiring.md），不要碰 VM 或电机输出。', 10.8, INK, 382, 16, False, 'D-mn2')
 
 # ================= E: safety / first power ===================
 text(d, 874, 776, 'E  上电前检查 / 首次点动 / 软件联锁', 17, INK, True, 'la', 'E-title')
@@ -229,20 +229,20 @@ ey = 812
 notes = [
     '• 接线前断电：先接逻辑与地，再接电机与 VM；电池串开关/保险；车轮架空、手边可断电。',
     '• 上电前核对：VCC=3.3V（对 GND）、VM=5–17V、GND 共地；Pin2/4 的 5V 严禁接 VCC；电机红线→AOUT1/BOUT1，白线→AOUT2/BOUT2。',
-    '• 编码器四线（蓝/黑/黄/绿）暂不接，各自绝缘，不碰 VM/电机输出；后续预留 BCM GPIO20/21/26/27 = 物理 Pin38/40/37/13。',
+    '• 编码器四线（蓝/黑/黄/绿）接 Pi 3.3V/GND 与 GPIO20/21/26/27（Pin38/40/37/13）；2026-12-31 实测：左绿 Pin36→应 Pin40、右黄 Pin35→应 Pin37。',
     '• 默认 dry-run / enable_motors: false；真实输出三重联锁：YAML enable_motors: true + --backend lgpio + --enable（缺一退出 2）。',
     '• 先 dry-run：.venv/bin/python -m pi.tools.motor_probe --side left --duty 0.12 --seconds 2；架空车轮后真点动再追加 --backend lgpio --enable。',
     '• 首次只点一侧、低占空比、≤2 秒；手边急停；有异味/发烫/异响立即断电；正常后再试另一侧和 both。',
     '• 方向反：优先改 YAML left_invert/right_invert（或对调该电机红/白线），不要改逻辑线；停止/看门狗自动滑行。',
-    '• 无编码器读取/速度闭环/里程计；真实电机尚未上电，先按本图核对再接。',
+    '• 编码器软件仍不读取、无速度闭环/里程计；真实电机/霍尔已完成首次上电诊断（2026-12-31），改线后复测见 docs/gpio_wiring.md。',
 ]
 for s in notes:
     ey = wrapped(d, 880, ey, s, 11.8, INK, 858, 19, False, 'E-n') + 3
 
 # ================= Footer ===================
 d.line([(34, 1112), (W - 34, 1112)], fill=GREY, width=1)
-text(d, 36, 1120, '2026-12-30｜按 MD-AT8236 V1.0 实物丝印与用户电机 6-pin 线色图重绘；颜色仅作接线索引，可能因线束批次不同；务必以模块/电机丝印、通断与万用表为准。', 10.8, GREY, False, 'la', 'F1')
-text(d, 36, 1142, '本图由 hardware/make_motor_wiring.py 生成；接线前先断电；模块无编码器接口，编码器线暂不接入 AT8236。', 10.8, GREY, False, 'la', 'F2')
+text(d, 36, 1120, '2026-12-31 更新实测状态｜按 MD-AT8236 V1.0 实物丝印与用户电机 6-pin 线色图重绘；颜色仅作接线索引，可能因线束批次不同；务必以模块/电机丝印、通断与万用表为准。', 10.8, GREY, False, 'la', 'F1')
+text(d, 36, 1142, '本图由 hardware/make_motor_wiring.py 生成；接线前先断电；模块无编码器接口，编码器线不接入 AT8236（接 Pi，详见 docs/gpio_wiring.md）。', 10.8, GREY, False, 'la', 'F2')
 
 im.save(OUT, optimize=True)
 print('saved', OUT, im.size)

@@ -1,9 +1,9 @@
 # MD-AT8236 V1.0 双路电机驱动（Raspberry Pi 5 / Edge）
 
-> 状态：2026-12-30 按实物照片核对模块为 **MD-AT8236 V1.0**（2×AT8236、2×7 排针、无编码器接口/ENA/STBY）；电机自带 6-pin 编码器线，本阶段暂不接。2026-12-30 首次仅 Pi 侧接线的 GPIO/lgpio 检查见 §5.3（模块无 ID，不能枚举；VM/电机未接，真实电机仍未上电）。2026-12-31 新增霍尔编码器接线示意图与软件/硬件 PWM 说明（§1.5、§2.1），接线逻辑与默认配置未改。
-> 接线图（含线色/电机 6-pin 线色）：[motor_at8236_wiring.png](images/motor_at8236_wiring.png)（由 `hardware/make_motor_wiring.py` 生成）；编码器/6-pin 分流示意图：[motor_encoder_wiring.png](images/motor_encoder_wiring.png)（由 `hardware/make_encoder_wiring.py` 生成）。
+> 状态：2026-12-30 按实物照片核对模块为 **MD-AT8236 V1.0**（2×AT8236、2×7 排针、无编码器接口/ENA/STBY）。**2026-12-31 已完成真实电机上电点动与首次霍尔编码器诊断**：左右电机均可由对应侧驱动、四路霍尔均有正交输出；但编码器有两根信号线插错排针（左绿 B=Pin36 应改 Pin40/GPIO21；右黄 A=Pin35 应改 Pin37/GPIO26），详见 §5.4 与 [gpio_wiring.md](gpio_wiring.md)。
+> 接线图（含线色/电机 6-pin 线色）：[motor_at8236_wiring.png](images/motor_at8236_wiring.png)（由 `hardware/make_motor_wiring.py` 生成）；编码器/6-pin 分流示意图：[motor_encoder_wiring.png](images/motor_encoder_wiring.png)（由 `hardware/make_encoder_wiring.py` 生成）；**全部 GPIO 总图（电机+编码器+IMU+电源）**：[gpio_all_wiring.png](images/gpio_all_wiring.png)（由 `hardware/make_gpio_wiring.py` 生成，说明见 [gpio_wiring.md](gpio_wiring.md)）；IMU 细节：[imu_wiring.png](images/imu_wiring.png)。
 > 软件默认 **dry-run / enable_motors: false**：不初始化 lgpio、不输出真实 PWM；真实输出需三重联锁，见 §4.1。
-> 说明：代码、dry-run 与测试已验证；**真实电机尚未上电试转**（待接好 VM/电机后按 §6 架空测试）。本机 lgpio 0.2.2 已装，`/dev/gpiochip0` 存在，用户 `chenai` 在 `gpio` 组；2026-12-30 仅 Pi 侧接线检查见 §5.3。
+> 说明：代码、dry-run 与测试已验证；**真实电机/霍尔已完成首次上电诊断**（§5.4；低占空比 8–12%，之后默认仍为 dry-run）。本机 lgpio 0.2.2 已装，`/dev/gpiochip0` 存在，用户 `chenai` 在 `gpio` 组。编码器软件读取/里程计/速度闭环仍未实现。
 
 ## 1. 硬件与接线
 
@@ -25,7 +25,7 @@
 - 两侧的 VCC / VM / GND 各有一针；通常内部同名针相连（并联/备用），但接线前请用万用表/丝印复核。**从同一侧各取一针接线即可**（或仅用一侧）；只接 Pi 侧时，**另一侧同名 VCC/VM/GND 空着是正常的**。不要把两侧接成不同电压；GND 必须与 Pi、电池/电源负极共地。
 - 模块**没有编码器接口**（无编码器输出、无 ENA/STBY）；旧文档里的 Yahboom/PH2.0-6P 编码器假设已作废。
 - **电机自带 6-pin 编码器线**（按用户提供的电机照片图例）：红=电机电源 +（M2）、白=电机电源 −（M1）、蓝=编码器电源 + 3.3V、黑=编码器电源 − GND、黄/绿=信号反馈 C1/C2。6-pin 座照片方向 Pin1→6：Pin1 白(M−)、Pin2 黑(编码器−)、Pin3/4 黄/绿(C1/C2)、Pin5 蓝(3.3V)、Pin6 红(M+)；黄/绿具体 A/B 以实物通断为准。
-- 本阶段只接电机红/白两根到 AOUT/BOUT；蓝/黑/黄/绿四根编码器线**暂不接**，各自绝缘，不要碰 VM 或电机输出；后续接编码器时再使用预留 BCM GPIO20/21/26/27（物理 Pin38/40/37/13）。
+- 2026-12-31 已实际接线：红/白→AOUT/BOUT；蓝/黑/黄/绿已按 §1.5 接 Pi（实测两根信号线插错，见 §5.4）。编码器软件仍不读取；蓝/黑/黄/绿不要碰 VM/电机输出。
 
 ### 1.2 与 Raspberry Pi 5 接线（本仓库默认配置）
 
@@ -51,21 +51,21 @@
 ### 1.3 保留/禁止占用的 GPIO
 
 - 以下为 **BCM GPIO 编号**（括号为 Pi 5 物理 Pin）：0/1（Pin27/28）保留（HAT ID）；8/9/10/11（Pin24/21/23/19）SPI0 / IMU（CS/SCLK/MISO/MOSI）；12/13（Pin32/33）内核 pwm-2chan；25（Pin22）可作 IMU 可选 INT1（见 `docs/imu.md`）。
-- 电机用 BCM 17/18/22/23（物理 Pin 11/12/15/16），不冲突。编码器预留 BCM 20/21/26/27（物理 Pin 38/40/37/13），**仅预留**；MD-AT8236 V1.0 模块无编码器接口，电机自带的编码器线（蓝/黑/黄/绿）本阶段不接，暂不读取。
+- 电机用 BCM 17/18/22/23（物理 Pin 11/12/15/16），不冲突。编码器目标 BCM 20/21/26/27（物理 Pin 38/40/37/13）；2026-12-31 已接线（实测左绿在 Pin36/GPIO16、右黄在 Pin35/GPIO19，需改回 Pin40/Pin37），软件仍不读取，详见 [gpio_wiring.md](gpio_wiring.md)。
 
 ### 1.4 接线检查（断电操作）
 
 1. 接线前断开电池/电源，先接逻辑与地，再接电机与 VM。
 2. 核对模块丝印：VCC 只接 Pi 3.3V；VM 接 5–17V 电池/稳压源；GND 共地。
-3. 核对电机线色：红线(+)→AOUT1/BOUT1，白线(−)→AOUT2/BOUT2；蓝/黑/黄/绿四根编码器线各自绝缘、不接模块；转向反了优先改软件 `left_invert`/`right_invert`。
+3. 核对电机线色：红线(+)→AOUT1/BOUT1，白线(−)→AOUT2/BOUT2；蓝/黑/黄/绿编码器线按 §1.5 接 Pi、**不接模块**；转向反了优先改软件 `left_invert`/`right_invert`。
 4. 电池侧建议串开关/保险；上电前车轮架空、手边可立即断电。
 5. 若板载电源灯/芯片发烫、VM 电压异常，立即断电复查；不要带电插拔排针。
 
-### 1.5 霍尔编码器接线（预留，当前软件不读取）
+### 1.5 霍尔编码器接线（2026-12-31 已接；当前软件不读取）
 
-电机自带的 6-pin 线中，红/白只接电机电源（AOUT/BOUT），**蓝/黑/黄/绿是编码器线，直接接 Raspberry Pi，不接 MD-AT8236**（模块没有编码器接口）。按当前配置预留的引脚：
+电机自带的 6-pin 线中，红/白只接电机电源（AOUT/BOUT），**蓝/黑/黄/绿是编码器线，直接接 Raspberry Pi，不接 MD-AT8236**（模块没有编码器接口）。按当前配置预留的引脚（**2026-12-31 实测两根插错，见 §5.4；下面是目标脚**）：
 
-> 接线示意图（6-pin 线束分流、Pi 5 40-pin 高亮、引脚对照表、PWM 选择）：[motor_encoder_wiring.png](images/motor_encoder_wiring.png)。图中色块严格对应原图线色：红=电机电源+、白=电机电源−、蓝=编码器电源+ 3.3V、黑=编码器电源− GND、黄/绿=信号反馈；紫/橙/灰仅表示 Pi 逻辑/5V 警告/预留，不是线束颜色。
+> 接线示意图（6-pin 线束分流、Pi 5 40-pin 高亮、引脚对照表、PWM 选择）：[motor_encoder_wiring.png](images/motor_encoder_wiring.png)。图中色块严格对应原图线色：红=电机电源+、白=电机电源−、蓝=编码器电源+ 3.3V、黑=编码器电源− GND、黄/绿=信号反馈；紫/橙/灰仅表示 Pi 逻辑/5V 警告/预留，不是线束颜色。全部 GPIO（含 IMU/电机逻辑/编码器实测）总图见 [gpio_all_wiring.png](images/gpio_all_wiring.png) 与 [gpio_wiring.md](gpio_wiring.md)。
 
 | 电机 6-pin 线 | 功能 | 接到哪里 | 说明 |
 |---|---|---|---|
@@ -77,7 +77,7 @@
 - 黄/绿哪根是 C1/A、哪根是 C2/B 以实物通断和转向为准；如果计数方向相反，交换该轮 A/B 两根线或以后在软件里取反，不必改电机线。
 - Pin1→6 的线序按原图主图引脚定义（Pin1 白/电机−、Pin2 黑/编码器−、Pin3 黄/C1、Pin4 绿/C2、Pin5 蓝/3.3V、Pin6 红/电机+）；插头若从另一面看线序会镜像（红在最上、白在最下），接线以 Pin 定义、丝印和通断为准。
 - 霍尔编码器常见为开漏/集电极开路输出：若以后读取时计数不稳，需要在读取代码里打开 Pi 内部上拉（或加外部 3.3V 上拉电阻）；不要把信号线接到 5V 或 VM。
-- **当前代码仅预留，不初始化、不读取这 4 个 GPIO，也不参与速度闭环/里程计**（`pi/drive/config.py` 只做范围/保留/冲突校验）；不接编码器时把蓝/黑/黄/绿各自绝缘即可。
+- **当前代码仅预留，不初始化、不读取这 4 个 GPIO，也不参与速度闭环/里程计**（`pi/drive/config.py` 只做范围/保留/冲突校验）；2026-12-31 已接编码器，可用 [encoder_watch.py](../pi/tools/encoder_watch.py) 只读观察，诊断见 §5.4。
 
 ## 2. 真值表与 PWM 模式
 
@@ -101,7 +101,7 @@
 - **当前实现**：`LgpioBackend` 调 `lgpio.tx_pwm` 软件 PWM，默认 500Hz、允许 0.1–10000Hz；引脚为 BCM17/18（左）与 22/23（右）。模块支持 0–100kHz；500Hz 可能有轻微可闻啸叫，软件频率越高 CPU 占用/抖动越大。
 - **Pi 5 硬件 PWM 可用脚**：硬件 PWM0/PWM1 只能路由到 **GPIO12/13**（alt0）或 **GPIO18/19**（alt5）等固定脚（见 `/boot/firmware/overlays/README`）；当前 `/boot/firmware/config.txt` 已有 `dtoverlay=pwm-2chan,pin=12,func=4,pin2=13,func2=4`，`pinctrl 12/13` 显示 PWM0_CHAN0/1；**GPIO17/22/23 不支持硬件 PWM**，GPIO18 当前是左电机 IN2、GPIO19 未启用 PWM。
 - **为什么不能只改一个开关**：当前快衰减方案中，正转 PWM 加在 IN1、反转 PWM 加在 IN2，每个电机两脚都可能需要 PWM；两路硬件 PWM 通道无法直接覆盖四路输入。若改接线/overlay 把两路电机各挪到一个硬件 PWM 脚，还要重设方向脚与慢衰减/使能逻辑；`pwm-pio` overlay 虽可在 Pi 5 任意 GPIO0–27 出最多 4 路 PIO PWM，但需要新的内核 PWM 后端，不是现有 lgpio 代码的配置项。
-- **当前收益/风险**：真实电机尚未上电，机械/电气/转向/温升都未验证；此时改接线和 overlay 只会增加新变量。软件 PWM 在 500Hz–5kHz 足够完成首次点动、差速混控与低速度闭环验证；等编码器读取、测速和速度环做完，再用实测抖动/噪声决定是否切换。
+- **当前收益/风险**：真实电机已做 8–12% 短时点动诊断（§5.4），但转向/载重/温升/闭环尚未验证；此时改接线和 overlay 只会增加新变量。软件 PWM 在 500Hz–5kHz 足够完成首次点动、差速混控与低速度闭环验证；等编码器读取、测速和速度环做完，再用实测抖动/噪声决定是否切换。
 - 如果以后切换：必须同步修改 `configs/drive/motor_at8236.yaml` 的 `pins.left/right`、overlay/启动配置、`at8236.py` 后端（或新增硬件 PWM 后端），并重新跑 dry-run/点动/看门狗/限幅/编码器闭环测试；不要只改一行频率就上电。
 
 ## 3. 软件结构
@@ -142,7 +142,7 @@ Host（ROS 2/Nav2）→ `cmd_vel_bridge`（/cmd_vel → ZMQ PUSH）→ Pi `cmd_v
 | `max_linear_mps / max_angular_rps` | 0.35 / 1.2 | 指令限幅；超限拒绝 |
 | `left_invert / right_invert` | false | 方向反了改这里（不改接线） |
 | `pins.left` / `pins.right` | 17/18、22/23 | 左 AIN1/AIN2、右 BIN1/BIN2 |
-| `encoders.left/right` | BCM 20/21、26/27（物理 Pin38/40/37/13） | **仅预留**；模块无编码器接口；电机编码器线暂不接，不读取、不参与闭环 |
+| `encoders.left/right` | BCM 20/21、26/27（物理 Pin38/40/37/13） | **仅预留**；2026-12-31 已接线但软件不读取；实测左绿 Pin36/GPIO16→改 Pin40/GPIO21、右黄 Pin35/GPIO19→改 Pin37/GPIO26（§5.4） |
 | `geometry.wheel_radius_m / track_width_m` | 0.0325 / 0.16 | **占位值**，必须实测后修改；track 参与混控，半径当前仅校验/预留 |
 | `geometry.max_wheel_speed_mps` | 0.35 | 单轮线速度上限；占空比 = 轮速 / 该值 |
 
@@ -219,10 +219,26 @@ dry-run 实测输出（2026-12-29）：
 - 后续接好 VM+电机后按 §6：车轮架空、低占空比单侧点动并观察/听/摸温升；若两轮都不动，先查 VM、共地、电机红/白线。
 - 原始记录：`runs/motor_detect_20261230/{gpio_check.json,probe.log}`（工作区根，不入库）。
 
+
+### 5.4 2026-12-31 真实电机/霍尔首次诊断
+
+- **方法**：`At8236Driver` + `LgpioBackend` 单侧 ±0.08（复测 ±0.12）占空比 0.6–0.8 s，stop 滑行；编码器 GPIO 内部上拉轮询/扫描（另扫 14 个候选脚，无其他跳变）；正交解码以黄=A、绿=B。
+- **电机**：左/右驱动通道各自只带动同侧电机与编码器（无整体接反）。低占空比 8% 接近启动死区，复测时可能因 VM 供电/电量变慢或停顿；建议 0.15–0.25 占空比、架空车轮并确认共地。
+- **实测当前接线**（2026-12-31）：
+  - 左黄 C1/A：Pin38 / GPIO20（正确）；左绿 C2/B：**Pin36 / GPIO16**（应改 Pin40 / GPIO21）
+  - 右黄 C1/A：**Pin35 / GPIO19**（应改 Pin37 / GPIO26）；右绿 C2/B：Pin13 / GPIO27（正确）
+  - 左驱动只影响 GPIO20/16，右驱动只影响 GPIO19/27；GPIO21、GPIO26 全程 0 跳变。
+- **正交解码**（四路实际脚，0 非法跳步）：左正/反转 signed +264 / −159，右正/反转 −64 / +130；两路边沿数相等，说明四个霍尔通道均正常。
+- **改线**：左绿 Pin36→Pin40；右黄 Pin35→Pin37；左黄 Pin38、右绿 Pin13 不动。改后与 YAML（left a/b=20/21，right a/b=26/27）一致；改线务必断电。
+- **只读定位工具**：`python -m pi.tools.encoder_watch --seconds 180` 只读监视 GPIO16/19/20/21/26/27（内部上拉、不驱动电机），每 0.5 s 输出区间/累计边沿，适合手动转轮/拔线定位；改线后重测应见四路（20/21/26/27）均有计数。
+- **方向**：左正占空比 A 超前 B、右正占空比 B 超前 A；通常与左右镜像安装或右侧电源/信号线对调有关。装车后目测同号命令下两轮方向，再设 `left_invert`/`right_invert` 或读数取反，不能仅凭相位判为接错。
+- **仍未完成**：改线后复测、减速比/轮径/编码器软件读取、速度闭环/里程计、载重/温升/长时间运行、真实底盘/VIO/Nav2。
+- **总表/总图**：[gpio_wiring.md](gpio_wiring.md)、[gpio_all_wiring.png](images/gpio_all_wiring.png)。
+
 ## 6. 首次上电与安全顺序
 
 1. **只做 dry-run**：先跑 `motor_probe --backend dry` 与 `cmd_vel_drive` 链路测试，确认代码/日志/方向逻辑。
-2. 断电接线 → 万用表/目视复核 VCC=3.3V、VM=5–17V、GND 共地、AIN/BIN 对应 Pin 11/12/15/16、AOUT/BOUT 接电机红/白线；蓝/黑/黄/绿编码器线各自绝缘。
+2. 断电接线 → 万用表/目视复核 VCC=3.3V、VM=5–17V、GND 共地、AIN/BIN 对应 Pin 11/12/15/16、AOUT/BOUT 接电机红/白线；蓝/黑/黄/绿编码器线按 §1.5 接 Pi（左黄 Pin38、左绿 Pin40、右黄 Pin37、右绿 Pin13），不接模块。
 3. 车轮**架空**、手边可立即断电池/急停；先把 YAML `enable_motors: true`、`backend: lgpio` 或命令行显式传。
 4. 低占空比单侧点动：`--side left --duty 0.12 --seconds 2 --backend lgpio --enable`；听/观察电机与轮子方向，摸驱动/电机温升。
 5. 方向反了：改 YAML `left_invert/right_invert`（或 `cmd_vel_drive --left-invert/--right-invert`），不要改接线；单侧正常后再双侧同时。
@@ -245,14 +261,14 @@ dry-run 实测输出（2026-12-29）：
 - **声音大/啸叫？** lgpio 软件 PWM 默认 500Hz，可试 1000–5000Hz（`--pwm-frequency-hz`），但别超过 10000；要不要改硬件 PWM 见 §2.1（结论：现阶段不改）。
 - **限幅/看门狗/斜坡怎么调？** YAML 或 CLI 覆盖；`timeout 0` 会告警关看门狗，仅调试。
 - **怎么只测逻辑不发 PWM？** 保持默认（dry + enable_motors false），或显式 `--backend dry`；`--enable` 配 dry 会报错。
-- **编码器接口？** 模块实物无编码器接口；电机自带的 6-pin 编码器线（蓝/黑/黄/绿）本阶段不接、各自绝缘；YAML 的 `encoders` 是预留 BCM GPIO（20/21、26/27 = 物理 Pin38/40/37/13），当前不读取。
+- **编码器接口？** 模块实物无编码器接口；电机自带的 6-pin 编码器线（蓝/黑/黄/绿）直接接 Pi（2026-12-31 已接并完成只读诊断，两根线待改：左绿 Pin36→Pin40、右黄 Pin35→Pin37；见 §5.4 与 [gpio_wiring.md](gpio_wiring.md)）；YAML 的 `encoders` 预留 BCM GPIO（20/21、26/27 = 物理 Pin38/40/37/13），软件当前不读取。
 - **为什么另一侧 VCC/VM/GND 还空着？** 模块两侧各有一组同名电源/地针，通常内部并联；只接一侧即可，另一侧空置正常。不要把两侧接不同电压（如一侧 3.3V、另一侧 5V）。
-- **Pi 能检测到 MD-AT8236 吗？** 不能枚举：模块没有 I2C/SPI/ID；只能靠 GPIO/万用表/低占空比点动验证（见 §5.3）。2026-12-30 仅 Pi 侧接线时，GPIO/lgpio 输出检查通过，但 VM/电机未接，所以电机未转。
+- **Pi 能检测到 MD-AT8236 吗？** 不能枚举：模块没有 I2C/SPI/ID；只能靠 GPIO/万用表/低占空比点动验证（见 §5.3、§5.4）。2026-12-30 仅 Pi 侧接线时电机未接未转；2026-12-31 接上 VM/电机后已低占空比点动并读到霍尔信号。
 
 ## 9. 已知限制与未验证项
 
-- **真实电机未通电试转**：当前验证到配置/逻辑/dry-run/单元测试；2026-12-30 首次仅 Pi 侧接线时已验证 lgpio 初始化、GPIO 输入高阻/无短路与左右 5% 短时 PWM（见 §5.3），但 VM/电机未接，**模块功率级与电机转向/温升/堵转保护仍未验证**，需接好 VM+电机后按 §6 验证。
-- 未接编码器（电机自带 6-pin 编码器线，但模块无接口）、无速度闭环、无真实里程计；`geometry` 是占位值，需实测轮径/轮距。
+- **真实电机仅完成低占空比短时点动与霍尔诊断**（2026-12-31，§5.4）：左右驱动通路、四路霍尔正交输出已验证；但转向、载重、温升、电流、堵转保护、长时间运行及改线后复测仍未验证，载重/装车测试需按 §6 架空起步。
+- 2026-12-31 已接编码器并完成只读诊断（两根线待改，见 §5.4），但软件仍未读取编码器、无速度闭环、无真实里程计；`geometry` 是占位值，需实测轮径/轮距与减速比。
 - lgpio 软件 PWM 有 CPU/抖动限制；高频率/低实时性下占空比可能抖动；不适合高精度速度控制（硬件 PWM 取舍见 §2.1）。
 - 无硬件过流/过温/反接保护（依赖模块与外部保险）；单路 3A/峰值 6A，电机堵转可能触发模块保护/损坏。
 - ZMQ 无认证/加密；默认仅本机 `127.0.0.1`；跨机需显式绑定且限隔离网络。
@@ -262,6 +278,9 @@ dry-run 实测输出（2026-12-29）：
 
 - 接线图（含线色/电机 6-pin 线色）：[images/motor_at8236_wiring.png](images/motor_at8236_wiring.png) / 生成脚本 `hardware/make_motor_wiring.py`
 - 编码器/6-pin 分流接线图：[images/motor_encoder_wiring.png](images/motor_encoder_wiring.png) / 生成脚本 `hardware/make_encoder_wiring.py`
+- 全部 GPIO 接线总图：[images/gpio_all_wiring.png](images/gpio_all_wiring.png) / 脚本 `hardware/make_gpio_wiring.py`；总表 [gpio_wiring.md](gpio_wiring.md)
+- IMU 接线图：[images/imu_wiring.png](images/imu_wiring.png) / 脚本 `hardware/make_imu_wiring.py`
+- 编码器只读监视：[pi/tools/encoder_watch.py](../pi/tools/encoder_watch.py) / 测试 [tests/test_encoder_watch.py](../tests/test_encoder_watch.py)
 - 配置：`configs/drive/motor_at8236.yaml`
 - 代码：`pi/drive/`、`pi/tools/`
 - 测试：`tests/test_at8236_drive.py`、`test_drive_config.py`、`test_diff_drive.py`、`test_motor_controller.py`、`test_motor_probe.py`、`test_cmd_vel_drive.py`

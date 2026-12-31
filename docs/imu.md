@@ -40,9 +40,11 @@
 | INT1 | Pin 22（可选） | GPIO25 | 2026-12-25 已接；当前驱动仍轮询 FIFO，未启用 GPIO 中断；接/不接均可运行 |
 | NC / INT2 / SCX / SDX / CLK_CTL | 不接 | — | 悬空；INT2=CLK_IN，SCX/SDX=扩展 I2C，CLK_CTL=时钟控制；当前轮询不用 |
 
-![ICM-45686 12 针模块 → Raspberry Pi 5 GPIO 接线设计](../hardware/v6_imu_bar/imu_pi5_wiring.png)
+![ICM-45686 12 针模块 → Raspberry Pi 5 GPIO 接线图](images/imu_wiring.png)
 
-> 图是接线设计稿（2026-12-24）；2026-12-25 已按对应关系接实物验证（右排 6 针；INT1 也已接 Pin 22/GPIO25，当前轮询驱动不依赖它），`WHO_AM_I=0xE9`、SPI0 与 FIFO 均正常。实物方向/丝印以模块和 Pi 板为准。
+> 2026-12-31 重绘并核对全部 GPIO 连接；与电机、编码器三组 GPIO 互不重叠，总图见 [gpio_wiring.md](gpio_wiring.md) 与 [gpio_all_wiring.png](images/gpio_all_wiring.png)。旧设计稿 [hardware/v6_imu_bar/imu_pi5_wiring.png](../hardware/v6_imu_bar/imu_pi5_wiring.png) 保留作历史。
+
+> 2026-12-25 已按对应关系接实物验证（右排 6 针；INT1 也已接 Pin 22/GPIO25，当前轮询驱动不依赖它），`WHO_AM_I=0xE9`、SPI0 与 FIFO 均正常。2026-12-31 更新为 [images/imu_wiring.png](images/imu_wiring.png)（由 `hardware/make_imu_wiring.py` 生成，含与电机/编码器 GPIO 无冲突核对）。实物方向/丝印以模块和 Pi 板为准。
 
 > **注意**：卖家文字里可能写 VCC 5V / 3V3 二选一，但本模块实物丝印是 3V3 且无 VCC 焊盘；接 5 V 可能损坏芯片，按 3.3 V 接。探针只验证 SPI 轮询，不依赖 INT1/INT2。
 

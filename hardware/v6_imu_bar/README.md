@@ -29,7 +29,8 @@
 | `make_mount_holes_views.py` | 生成 `camera_mount_80_mount_holes.png`（8×M3 孔位尺寸与实测对照） |
 | `make_chassis_mount_views.py` / `make_chassis_3wheel_views.py` / `make_front_view.py` / `make_side_view.py` / `make_imu_flat_views.py` | 生成底板/三轮/正视/侧视/IMU 托盘尺寸图 |
 | `make_base_mount_explainer.py` | 生成 `camera_mount_80_base_mount_explainer.png`（单面顶槽+加强耳解释图，v6.3.1；v6.3.3 适用） |
-| `make_imu_wiring.py` / `imu_pi5_wiring.png` | IMU 12 针模块→Pi 5 40-pin 接线图 |
+| `make_imu_wiring.py` / `imu_pi5_wiring.png` | IMU 12 针模块→Pi 5 40-pin 接线设计稿（2026-12-24，历史） |
+| `hardware/make_imu_wiring.py` / `docs/images/imu_wiring.png` | 最新 IMU 接线图（2026-12-31，已实物验证版；总图 `docs/images/gpio_all_wiring.png` / `docs/gpio_wiring.md`） |
 
 **当前必看核对图**：`camera_mount_80_v633_washer_pockets.png`（v6.3.3 单面顶槽/底面全平剖面、22 mm 螺柱与直接穿底板两种装法、螺丝长度表、底面布局、打印检查）、`camera_mount_80_mount_holes.png`（底板 8 孔位置/孔距与实测对照）。其他图：`camera_mount_80_chassis_mount.png`（底板固定俯视/剖面/高度）、`camera_mount_80_chassis_3wheel.png`（三轮底盘核对）、`camera_mount_80_base_mount_explainer.png`（单面顶槽+加强耳解释）、`camera_mount_80_imu_flat_dims.png`（IMU 托盘尺寸）、`camera_mount_front_dims.png`、`camera_mount_side_dims.png`。
 
