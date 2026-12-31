@@ -14,9 +14,9 @@ OUT = os.path.join(HERE, '..', 'docs', 'images', 'motor_encoder_wiring.png')
 W, H = 1800, 1440
 PAPER = (250, 248, 242); INK = (32, 32, 36); GREY = (110, 110, 116); LINE = (190, 190, 196)
 RED = (200, 48, 42); DARKRED = (150, 30, 30); BLACK = (38, 38, 42); YELLOW = (214, 176, 0); GOLD = (146, 108, 0)
-GREEN = (38, 128, 74); GREEN_D = (26, 92, 54); BLUE = (34, 104, 176); ORANGE = (200, 104, 24); WHITE = (255, 255, 255)
+GREEN = (38, 128, 74); GREEN_D = (26, 92, 54); BLUE = (34, 104, 176); ORANGE = (200, 104, 24); PURPLE = (126, 72, 160); WHITE = (255, 255, 255)
 L_RED = (252, 232, 232); L_BLACK = (228, 228, 232); L_YELLOW = (255, 247, 206); L_GREEN = (232, 246, 236)
-L_BLUE = (228, 240, 252); L_ORANGE = (254, 238, 222); L_GREY = (236, 236, 240); L_TABLE = (248, 247, 243)
+L_BLUE = (228, 240, 252); L_ORANGE = (254, 238, 222); L_PURPLE = (242, 234, 250); L_GREY = (236, 236, 240); L_TABLE = (248, 247, 243)
 FONT_R = '/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc'
 FONT_B = '/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc'
 BOXES = []
@@ -87,19 +87,19 @@ d = ImageDraw.Draw(im)
 
 # ---------------- Header ----------------
 text(d, 34, 16, 'MD-AT8236 + 霍尔编码器 → Raspberry Pi 5 接线示意图（预留：当前软件尚未读取编码器）', 26, INK, True, 'la', None, 'H1')
-text(d, 34, 58, '2026-12-31｜左/右电机各 1 个 6-pin 线束：红/白=电机电源（接 AT8236 输出）；蓝/黑=编码器 3.3V/GND；黄/绿=C1/C2（接 Pi GPIO）；线色按照片图例，以实物丝印/通断为准。', 12.3, GREY, False, 'la', None, 'H2')
+text(d, 34, 58, '2026-12-31｜线色严格对应原图图例：红=电机电源+、白=电机电源−、蓝=编码器电源+（3.3V）、黑=编码器电源−（GND）、黄/绿=信号反馈（C1/C2）。接法：红→AT8236 OUT1、白→OUT2；蓝→Pi 3.3V、黑→Pi GND；黄/绿→Pi GPIO（不接 AT8236）。', 11.6, GREY, False, 'la', None, 'H2')
 d.line([(34, 94), (W - 34, 94)], fill=GREY, width=1)
 
 # ================= Panel A: 6-pin harness split =================
 A = (30, 106, 1050, 800)
-panel(d, A, 'A  电机 6-pin 线束分流（Pin1→6 按照片方向；左/右各一束）',
+panel(d, A, 'A  电机 6-pin 线束分流（Pin1→6 按原图主图引脚定义；左/右各一束）',
       '红/白=电机电源→AT8236 输出；蓝/黑=编码器 3.3V/GND；黄/绿=C1/C2→Pi GPIO；编码器线不接 AT8236。')
 L_ROWS = [
     ('white', '白', 'M− 电机−', 'AT8236 左 AOUT2（电机−）', DARKRED),
     ('black', '黑', '编码器−', 'Pi GND（Pin6/9/14/20/25/30/34/39）', GREY),
     ('yellow', '黄', 'C1 / A', 'Pi Pin38 · GPIO20（左编码器 A）', GOLD),
     ('green', '绿', 'C2 / B', 'Pi Pin40 · GPIO21（左编码器 B）', GREEN_D),
-    ('blue', '蓝', '编码器+', 'Pi 3.3V（Pin1 或 Pin17）', RED),
+    ('blue', '蓝', '编码器+', 'Pi 3.3V（Pin1 或 Pin17）', BLUE),
     ('red', '红', 'M+ 电机+', 'AT8236 左 AOUT1（电机+）', DARKRED),
 ]
 R_ROWS = [
@@ -107,7 +107,7 @@ R_ROWS = [
     ('black', '黑', '编码器−', 'Pi GND（Pin6/9/14/20/25/30/34/39）', GREY),
     ('yellow', '黄', 'C1 / A', 'Pi Pin37 · GPIO26（右编码器 A）', GOLD),
     ('green', '绿', 'C2 / B', 'Pi Pin13 · GPIO27（右编码器 B）', GREEN_D),
-    ('blue', '蓝', '编码器+', 'Pi 3.3V（Pin1 或 Pin17）', RED),
+    ('blue', '蓝', '编码器+', 'Pi 3.3V（Pin1 或 Pin17）', BLUE),
     ('red', '红', 'M+ 电机+', 'AT8236 右 BOUT1（电机+）', DARKRED),
 ]
 ROWH = 56
@@ -122,8 +122,8 @@ for label, col, rows in (('左电机（left）6-pin 线束', 56, L_ROWS), ('右�
         text(d, col + 58, cy - 17, 'Pin%d %s' % (j + 1, czh), 10.8, INK, True, 'la', A, 'A-%s-%d-pin' % (label[0], j))
         text(d, col + 58, cy + 2, func, 9.4, GREY, False, 'la', A, 'A-%s-%d-fn' % (label[0], j))
         text(d, col + 150, cy, dest, 10.2, dcol, False, 'lm', A, 'A-%s-%d-dst' % (label[0], j))
-n1 = '• 线序按电机实物照片：Pin1 白、Pin2 黑、Pin3 黄、Pin4 绿、Pin5 蓝、Pin6 红（Pin1→6 从上到下）。'
-n2 = '• 黄/绿 C1/C2 具体对应以实物通断为准；方向反时交换 C1/C2 或以后软件取反；编码器线不接 AT8236。'
+n1 = '• 原图主图 Pin1→6：Pin1 白(M−)、Pin2 黑(编码−)、Pin3 黄(C1)、Pin4 绿(C2)、Pin5 蓝(3.3V)、Pin6 红(M+)。'
+n2 = '• 原图右下插头照片是翻转视角（红在上、白在下）；接线以 Pin 定义/通断为准，黄/绿 C1/C2 可交换，编码器线不接 AT8236。'
 text(d, 56, 548, n1, 10.1, INK, False, 'la', A, 'A-n1')
 text(d, 56, 572, n2, 10.1, INK, False, 'la', A, 'A-n2')
 d.rounded_rectangle([48, 604, 1032, 786], radius=8, fill=(248, 246, 239), outline=LINE, width=1)
@@ -140,7 +140,7 @@ for s in (
 # ================= Panel B: Pi 5 40-pin header =================
 B = (1068, 106, 1770, 800)
 panel(d, B, 'B  Raspberry Pi 5 40-pin 排针（高亮本图用到的引脚）',
-      '物理 Pin 编号，左奇右偶；颜色含义见下方图例；灰底 = 预留/占用脚。')
+      '物理 Pin 编号，左奇右偶；颜色对应原图线色：蓝=编码器3.3V、黑=编码器GND、黄/绿=信号、紫=AT8236逻辑、橙=5V警告、灰=预留。')
 left_pins = ['1 3V3', '3 GPIO2', '5 GPIO3', '7 GPIO4', '9 GND', '11 GPIO17', '13 GPIO27', '15 GPIO22', '17 3V3', '19 GPIO10', '21 GPIO9', '23 GPIO11', '25 GND', '27 GPIO0', '29 GPIO5', '31 GPIO6', '33 GPIO13', '35 GPIO19', '37 GPIO26', '39 GND']
 right_pins = ['2 5V', '4 5V', '6 GND', '8 GPIO14', '10 GPIO15', '12 GPIO18', '14 GND', '16 GPIO23', '18 GPIO24', '20 GND', '22 GPIO25', '24 GPIO8', '26 GPIO7', '28 GPIO1', '30 GND', '32 GPIO12', '34 GND', '36 GPIO16', '38 GPIO20', '40 GPIO21']
 GND_PINS = {6, 9, 14, 20, 25, 30, 34, 39}
@@ -162,13 +162,13 @@ for colx, plist in ((PX_L, left_pins), (PX_R, right_pins)):
         elif pin in ENC_B:
             fill, out, tc = L_GREEN, GREEN_D, INK
         elif pin in V33_PINS:
-            fill, out, tc = L_RED, RED, DARKRED
+            fill, out, tc = L_BLUE, BLUE, BLUE
         elif pin in GND_PINS:
             fill, out, tc = L_BLACK, BLACK, INK
         elif pin in V5_PINS:
             fill, out, tc = L_ORANGE, ORANGE, (150, 70, 10)
         elif pin in MOTOR_PINS:
-            fill, out, tc = L_BLUE, BLUE, BLUE
+            fill, out, tc = L_PURPLE, PURPLE, PURPLE
         elif pin in RESERVED:
             fill, out, tc = L_GREY, GREY, GREY
         else:
@@ -178,9 +178,9 @@ for colx, plist in ((PX_L, left_pins), (PX_R, right_pins)):
 # callouts
 CY = lambda row: PY0 + row * PRH + PRH / 2
 callouts_left = [
-    (0, 'Pin1  3V3 → 编码器+', RED),
+    (0, 'Pin1  3V3 → 编码器+（蓝线）', BLUE),
     (6, 'Pin13=BCM27 → 右 C2/B', GREEN_D),
-    (8, 'Pin17 3V3 → 编码器+', RED),
+    (8, 'Pin17 3V3 → 编码器+（蓝线）', BLUE),
     (18, 'Pin37=BCM26 → 右 C1/A', GOLD),
 ]
 for row, s, col in callouts_left:
@@ -195,9 +195,9 @@ for row, s, col in callouts_right:
     text(d, PX_R + PW + 10, CY(row), s, 9.6, col, True, 'lm', B, 'B-co-R%d' % row)
 # legend + notes
 LEG_ROWS = [
-    [('黄', L_YELLOW, GOLD, 'C1/A：Pin38=左、Pin37=右'), ('绿', L_GREEN, GREEN_D, 'C2/B：Pin40=左、Pin13=右'), ('红', L_RED, RED, '3.3V：Pin1/17')],
-    [('灰', L_BLACK, BLACK, 'GND：Pin6/9/14/20/25/30/34/39'), ('橙', L_ORANGE, ORANGE, '5V：Pin2/4（勿接编码器）')],
-    [('蓝', L_BLUE, BLUE, 'AT8236 逻辑：Pin11/12/15/16'), ('灰底', L_GREY, GREY, '预留/占用：SPI0/IMU、PWM、HAT')],
+    [('黄', L_YELLOW, GOLD, 'C1/A：Pin38左、Pin37右'), ('绿', L_GREEN, GREEN_D, 'C2/B：Pin40左、Pin13右')],
+    [('蓝', L_BLUE, BLUE, '编码器 3.3V：Pin1/17'), ('黑', L_BLACK, BLACK, 'GND：Pin6/9/14/20/25/30/34/39')],
+    [('紫', L_PURPLE, PURPLE, 'AT8236 逻辑：Pin11/12/15/16'), ('橙', L_ORANGE, ORANGE, '5V（勿接）：Pin2/4'), ('灰底', L_GREY, GREY, '预留/占用')],
 ]
 ly = 646
 for row in LEG_ROWS:
@@ -218,14 +218,14 @@ by = 714
 for s in (
     '• 物理 Pin13 = BCM27（不是 BCM13 / Pin33）；Pin37=BCM26、Pin38=BCM20、Pin40=BCM21。',
     '• 编码器信号为 3.3V 逻辑；若为开漏输出，按规格在 C1/C2 与 3.3V 间加上拉（常见 4.7–10kΩ），不要上拉到 5V。',
-    '• 当前 config.txt 已启用 pwm-2chan（GPIO12/13）与 SPI0（IMU）；GPIO18/19 未启用硬件 PWM，本图不改 overlay。',
+    '• 当前 config.txt 的 pwm-2chan 用 BCM12/13（物理 Pin32/33），与编码器物理 Pin13（BCM27）无关；SPI0 用于 IMU；本图不改 overlay。',
     '• 当前软件只预留编码器引脚、不读取编码器；详见 configs/drive/motor_at8236.yaml 与 docs/motor_drive.md。',
 ):
     by = wrapped(d, 1084, by, s, 9.8, INK, 660, 19, False, B, 'B-note') + 2
 
 # ================= Panel C: wire/pin table =================
 C = (30, 812, 1770, 1078)
-panel(d, C, 'C  6-pin 线序与去向对照表（左/右电机线色相同；Pin 编号按照片方向）')
+panel(d, C, 'C  6-pin 线序与去向对照表（左/右线色相同；Pin1→6 按原图主图引脚定义）')
 TX = [44, 180, 360, 800, 1230, 1742]
 TH = ['线色 / 6-pin Pin', '功能', '左电机（left）→', '右电机（right）→', '说明']
 TY = 858
@@ -233,12 +233,12 @@ rect(d, 44, TY, 1742, TY + 28, fill=(238, 237, 232), outline=LINE, width=1, radi
 for i, h in enumerate(TH):
     text(d, TX[i] + 8, TY + 7, h, 10.8, INK, True, 'la', C, 'C-h%d' % i)
 TABLE = [
-    ('red', '红 Pin6', '电机电源 +', 'AOUT1（AT8236 左输出）', 'BOUT1（AT8236 右输出）', '功率线；不接 Pi；VM 5–17V 由电池供电，见主接线图'),
     ('white', '白 Pin1', '电机电源 −', 'AOUT2（AT8236 左输出）', 'BOUT2（AT8236 右输出）', '功率线；与红线成对，不接 Pi'),
-    ('blue', '蓝 Pin5', '编码器电源 +', 'Pi 3.3V（Pin1 或 Pin17）', 'Pi 3.3V（Pin1 或 Pin17）', '按图例 3.3V；先确认编码器额定电压；严禁接 5V（Pin2/4）或 VM'),
     ('black', '黑 Pin2', '编码器电源 −', 'Pi GND（Pin6/9/14/20/25/30/34/39 任一）', 'Pi GND（同左）', '共地；读编码器时必须接 GND'),
     ('yellow', '黄 Pin3', '信号 C1 / A', 'Pi Pin38 · GPIO20', 'Pi Pin37 · GPIO26', 'C1/C2 线色以实物通断为准；方向反时交换或软件取反'),
     ('green', '绿 Pin4', '信号 C2 / B', 'Pi Pin40 · GPIO21', 'Pi Pin13 · GPIO27', '物理 Pin13=BCM27，不是 BCM13；与黄线成对'),
+    ('blue', '蓝 Pin5', '编码器电源 +', 'Pi 3.3V（Pin1 或 Pin17）', 'Pi 3.3V（Pin1 或 Pin17）', '按原图图例 3.3V；先确认编码器额定电压；严禁接 5V（Pin2/4）或 VM'),
+    ('red', '红 Pin6', '电机电源 +', 'AOUT1（AT8236 左输出）', 'BOUT1（AT8236 右输出）', '功率线；不接 Pi；VM 5–17V 由电池供电，见主接线图'),
 ]
 colmap = {'red': RED, 'white': WHITE, 'blue': BLUE, 'black': BLACK, 'yellow': YELLOW, 'green': GREEN}
 ry = TY + 32
@@ -251,7 +251,7 @@ for ri, row in enumerate(TABLE):
     for ci in range(1, 5):
         text(d, TX[ci] + 8, ry + 6, row[ci + 1], 10.0, INK, False, 'la', C, 'C-r%d-c%d' % (ri, ci))
     ry += rh
-text(d, 44, 1054, '注：左、右电机线色定义相同，但黄/绿、蓝/黑分别接各自对应的 Pi 引脚；Pin 编号按照片方向（Pin1→6 白/黑/黄/绿/蓝/红），实际以通断为准。', 9.7, GREY, False, 'la', C, 'C-note')
+text(d, 44, 1054, '注：原图图例 红=电机+、白=电机−、蓝=编码器3.3V+、黑=编码器GND−、黄/绿=信号反馈；Pin1→6 按原图主图引脚定义（白/黑/黄/绿/蓝/红）；插头翻转视角看时线序会相反，以 Pin 定义/通断为准。', 9.4, GREY, False, 'la', C, 'C-note')
 
 # ================= Panel D: checks / software / PWM =================
 D = (30, 1090, 1770, 1402)
