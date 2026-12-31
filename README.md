@@ -12,7 +12,7 @@
 - JPEG 编码 + ZMQ 发布；
 - 可选手动曝光/增益，关闭 AE 后用于真值验收和弱纹理 A/B；
 - 可选 IMU 接口（ICM-45686 SPI0：探针/时序、`pi.tools.imu_stream` ZMQ PUB `:5561` 默认 200 Hz，Host `pc.ros2.imu_node` 发布 `/imu/data`；默认关闭，未接 VIO/导航）；
-- MD-AT8236 V1.0 双路电机驱动（2×7 排针，模块无编码器接口/ENA/STBY；电机自带 6-pin 编码器线本阶段不接；含线色实物接线图 [docs/images/motor_at8236_wiring.png](docs/images/motor_at8236_wiring.png)）：真值表底层、差速混控、看门狗/斜坡控制器 + `motor_probe`/`cmd_vel_drive`（默认 dry-run，真实输出需三条件联锁；见 [docs/motor_drive.md](docs/motor_drive.md)；真实电机尚未上电）；
+- MD-AT8236 V1.0 双路电机驱动（2×7 排针，模块无编码器接口/ENA/STBY；电机自带 6-pin 编码器线本阶段不接；含线色实物接线图 [docs/images/motor_at8236_wiring.png](docs/images/motor_at8236_wiring.png)、编码器/6-pin 分流图 [docs/images/motor_encoder_wiring.png](docs/images/motor_encoder_wiring.png)）：真值表底层、差速混控、看门狗/斜坡控制器 + `motor_probe`/`cmd_vel_drive`（默认 dry-run，真实输出需三条件联锁；见 [docs/motor_drive.md](docs/motor_drive.md)；真实电机尚未上电；**PWM 结论：现阶段用 lgpio 软件 PWM，不改硬件 PWM**，见 §2.1）；
 - 棋盘格采集、装配体检、录制和诊断工具；
 - 可选 15 / 18 / 30 / 40 fps 配置（18/15 Hz 为 A/B 实验档，见配置表）。
 
@@ -38,13 +38,13 @@ Host 仓库：[pi5-stereo-perception-host](https://github.com/zmmmawzfl/pi5-ster
 - 两路 IMX219，80 mm 基线刚性支架；
 - 千兆有线连接到 Host；
 - 主动散热，避免长时间推流降频；
-- 可选：MD-AT8236 V1.0 双路电机驱动 + 5–17V 电池/稳压电源 + 带 6-pin 编码器线的减速电机（本阶段只接电机红/白线；接线见 [docs/motor_drive.md](docs/motor_drive.md) 与 [接线图（含线色）](docs/images/motor_at8236_wiring.png)）。
+- 可选：MD-AT8236 V1.0 双路电机驱动 + 5–17V 电池/稳压电源 + 带 6-pin 编码器线的减速电机（本阶段只接电机红/白线；接线见 [docs/motor_drive.md](docs/motor_drive.md)、[主接线图（含线色）](docs/images/motor_at8236_wiring.png) 与 [霍尔编码器接线示意图](docs/images/motor_encoder_wiring.png)）。
 
 IMX219 的 1640×1232 是 2×2 合并全视场模式，支持宽帧率范围；原生 640×480 是中心裁切，视场明显变窄，不建议用它采集。
 
 默认档让 ISP 把整幅 1640×1232 缩到 640×480：视场不变，只是分辨率降低，缩放由 PiSP 硬件完成。需要对比旧路径时，把 `camera.isp_output` 设为 `false`，主输出会回到 1640×1232，再由发布端 `INTER_AREA` 缩放。
 
-`hardware/` 包含支架 STL、装配说明和尺寸图；**当前主打印件在 [hardware/v6_imu_bar/](hardware/v6_imu_bar/README.md)**：v6.3.3 车架版主体（标称 128×38×48，+8×Ø11.2 加强耳最大 128×41.2×48；8×M3 顶面垫片沉台 Ø7.4×1.6 + Ø3.6 通孔，**底面全平**；IMU 平放托盘、整组 +4、无需支撑；适配 M3 六角母-母 22mm 螺柱 + 上 M3×14（柱内螺纹浅改 M3×12）/ 下 M3×8（无底垫片入柱 5.0、加底垫片 4.1–4.5；M3×5 仅适合车底板≤2 mm 且无底垫片；直接穿无底垫片 12.3–12.7、加底垫片 12.8–13.6，偏紧建议 M3×16）；8,804 面/55.58 cm³）+ 小压板（6.0×26.5×3.0，260 面）；前/后组装法、三轮+Ø25 万向轮核对见该 README，**尚未打印试装**；`hardware/README.md` 里的旧 fpc_down 件（含 `hardware/stl/` 同名旧 STL 5,208 面）仅保留历史说明，不再作为主打印件。换支架、换镜头或动过相机后必须重新标定。
+`hardware/` 包含支架 STL、装配说明和尺寸图；**当前主打印件在 [hardware/v6_imu_bar/](hardware/v6_imu_bar/README.md)**：v6.3.3 车架版主体（标称 128×38×48，+8×Ø11.2 加强耳最大 128×41.2×48；8×M3 顶面垫片沉台 Ø7.4×1.6 + Ø3.6 通孔，**底面全平**；IMU 平放托盘、整组 +4、无需支撑；适配 M3 六角母-母 22mm 螺柱 + 上 M3×14（柱内螺纹浅改 M3×12）/ 下 M3×8（无底垫片入柱 5.0、加底垫片 4.1–4.5；M3×5 仅适合车底板≤2 mm 且无底垫片；直接穿无底垫片 12.3–12.7、加底垫片 12.8–13.6，偏紧建议 M3×16）；8,804 面/55.58 cm³）+ 小压板（6.0×26.5×3.0，260 面）；前/后组装法、三轮+Ø25 万向轮核对见该 README，**尚未打印试装**；底板 8 孔位置/孔距与 2026-12-31 实测对照见 `hardware/v6_imu_bar/camera_mount_80_mount_holes.png`（STL 设计 24×30、内距 56、外跨 104 mm；实测约 2.5×3 / 5.5 / 10.5 cm，差 ≤1 mm，原始底板图标注同侧 24、排距 30）；`hardware/README.md` 里的旧 fpc_down 件（含 `hardware/stl/` 同名旧 STL 5,208 面）仅保留历史说明，不再作为主打印件。换支架、换镜头或动过相机后必须重新标定。
 
 ## 安装
 
@@ -153,7 +153,7 @@ Host 先起订阅端，再起 Edge；PUB/SUB 不保留历史。默认帧端口 5
 - 40 fps 曝光预算只有约 25 ms，低光噪声明显；默认 30 fps，弱光可退回 15 fps。
 - raw BGR 带宽高，只用于离线 A/B；生产默认 JPEG。
 - 更换镜头、支架或相机位置后必须重新标定。
-- MD-AT8236 V1.0 驱动（2026-12-30 按实物核对；2×7 排针、模块无编码器接口/ENA/STBY；电机自带 6-pin 编码器线本阶段不接）2026-12-30 首次仅 Pi 侧接线时已通过 GPIO 高阻/无短路、lgpio 初始化与左右 5% 短时 PWM 检查（`docs/motor_drive.md` §5.3）；**模块无 ID、不能枚举，VM/电机未接，真实电机尚未上电试转**；接线与线色见 `docs/motor_drive.md` 与 `docs/images/motor_at8236_wiring.png`。真实输出必须同时满足 `backend=lgpio`、配置 `enable_motors: true`、命令行 `--enable`，首次上电必须架空车轮、小占空比、手边可断电。
+- MD-AT8236 V1.0 驱动（2026-12-30 按实物核对；2×7 排针、模块无编码器接口/ENA/STBY；电机自带 6-pin 编码器线本阶段不接）2026-12-30 首次仅 Pi 侧接线时已通过 GPIO 高阻/无短路、lgpio 初始化与左右 5% 短时 PWM 检查（`docs/motor_drive.md` §5.3）；**模块无 ID、不能枚举，VM/电机未接，真实电机尚未上电试转**；接线与线色见 `docs/motor_drive.md`、`docs/images/motor_at8236_wiring.png` 与 2026-12-31 新增 `docs/images/motor_encoder_wiring.png`（6-pin 分流/编码器预留接法/PWM 建议）。**PWM：现阶段用 lgpio 软件 PWM（默认 500Hz），不改硬件 PWM**（依据见 `docs/motor_drive.md` §2.1：当前电机脚 17/18/22/23 仅 GPIO18 可路由硬件 PWM 且已作左 IN2；改硬件 PWM 需重接线/overlay/后端，当前无收益）。真实输出必须同时满足 `backend=lgpio`、配置 `enable_motors: true`、命令行 `--enable`，首次上电必须架空车轮、小占空比、手边可断电。
 - IMU 原始流已验证（4 s 805 条、201 Hz、Host 0 坏消息）；Host 已有可选姿态/零偏估计（`pc/imu/attitude.py`、`imu_node --estimate-orientation/--remove-gyro-bias`）与可选语义 SLAM 偏航融合。相机已恢复并实测 30 fps + SyncMode（skew 中位 -0.017 ms、p95 0.028 ms）；IMU 与相机同时带载、轴/零偏/安装外参标定、`/imu/data` 接入 robot_localization/Nav2 仍待做。
 
 ## Makefile 快捷目标

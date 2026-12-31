@@ -1,6 +1,6 @@
 # MD-AT8236 V1.0 双路有刷电机驱动模块（2×AT8236；2×7 排针）默认配置 —— Raspberry Pi 5 / Edge
 # 配套代码：pi/drive/*、pi/tools/cmd_vel_drive.py、pi/tools/motor_probe.py
-# 文档：docs/motor_drive.md；接线图：docs/images/motor_at8236_wiring.png
+# 文档：docs/motor_drive.md；主接线图：docs/images/motor_at8236_wiring.png；编码器/6-pin 分流图：docs/images/motor_encoder_wiring.png
 #
 # 实物核对（2026-12-29/30，图片 OCR + 丝印）：MD-AT8236 V1.0 模块无编码器接口、无 ENA/STBY；电机自带 6-pin 编码器线本阶段不接；
 # 左侧 7 针（上→下）：AOUT2 / AOUT1 / BIN1 / BIN2 / VCC / VM / GND
@@ -8,13 +8,13 @@
 # 规格：VM 5–17V；逻辑输入 VIN 0–5.25V；逻辑参考 VCC 0–4V；PWM 0–100kHz；单路额定 3A/峰值 6A。
 # 真值表（IN1/IN2）：00 滑行/休眠；10 正转；01 反转；11 刹车；PWM 0 / 0 PWM 可调速（软件用快衰减）。
 #
-# 推荐接线（必须共地；线色为建议；以模块丝印为准；完整线色图 docs/images/motor_at8236_wiring.png）：
+# 推荐接线（必须共地；线色为建议；以模块丝印为准；主图 docs/images/motor_at8236_wiring.png；编码器图 docs/images/motor_encoder_wiring.png）：
 #   细红: Pi 5 Pin 1  (3.3V)   → VCC（逻辑参考，严禁接 5V）
 #   黑:   Pi 5 Pin 6  (GND)    → GND（与电池负极共地）
 #   黄:   Pi 5 Pin 11 (GPIO17) → AIN1；绿: Pin 12 (GPIO18) → AIN2   （左电机 A）
 #   蓝:   Pi 5 Pin 15 (GPIO22) → BIN1；紫: Pin 16 (GPIO23) → BIN2   （右电机 B）
 #   粗红: 电池/稳压电源 +（5–17V）→ VM；粗黑: 电池 − → GND
-#   电机红(+)/白(−)：左→AOUT1/AOUT2；右→BOUT1/BOUT2；电机 6-pin 蓝/黑/黄/绿编码器线暂不接、各自绝缘
+#   电机红(+)/白(−)：左→AOUT1/AOUT2；右→BOUT1/BOUT2；电机 6-pin 蓝/黑/黄/绿编码器线暂不接、各自绝缘（接法见编码器图与 docs/motor_drive.md §1.5）
 #   禁止用 Pi 5V/3.3V 给电机供电；接线前断电；首次上电架空车轮、小占空比、手边可断电。
 #   保留/占用 GPIO（BCM，禁止用于电机）：0/1（保留）、8/9/10/11（SPI0/IMU）、12/13（内核 pwm-2chan）。
 #
@@ -32,6 +32,7 @@ drive:
   # 真实输出必须先在本文件显式改为 true，并在命令行再传 --enable（即使 backend 已是 lgpio）。
   enable_motors: false
   # lgpio.tx_pwm 软件 PWM 频率（Hz），允许 0.1..10000。模块支持 0–100kHz，但软件 PWM 用 500Hz 较稳；50 会明显可闻；过高占 CPU/抖动大。
+  # 要不要改硬件 PWM：见 docs/motor_drive.md §2.1（结论：现阶段不改，软件 PWM 足够；以后闭环再评估）。
   pwm_frequency_hz: 500.0
   # 最高占空比上限（0 < max_duty <= 1），留余量保护电机/驱动；同时限制差速混控后的轮端占空比。
   max_duty: 0.85

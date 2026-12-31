@@ -1,6 +1,7 @@
 # v6 IMU 平放托盘 + 小车底板安装件（v6.3.3，2026-12-29 最终打印版）
 
 > **当前唯一推荐打印件：v6.3.3（最后一次 3D 打印）**
+> - **2026-12-31**：新增孔位实测核对（对照约 2.5×3 / 5.5 / 10.5 cm）与尺寸核对图 `camera_mount_80_mount_holes.png`；**STL/SCAD 几何未变**，仍为 v6.3.3。
 > - 打印两个文件：`stl/camera_mount_b80_fpc_down_imu.stl`（主体 ×1）与 `stl/imu_bar_plate.stl`（小压板 ×1）。旧 `hardware/stl/` 下的 fpc_down 旧件、`chassis_mount=0` 的历史 130 件都**不要打印**。
 > - **v6.3.3 相对 v6.3.1 的改动**：只取消 v6.3.2 试加的底面 Ø7.4×0.4 浅槽，**底面全平**；顶面 Ø7.4×1.6 垫片沉台与 8×Ø11.2 加强耳不变，其余外形/孔位/相机/IMU 托盘不变。几何回到 v6.3.1：**8,804 三角面 / 4,364 顶点 / 55.58 cm³**；旧 `chassis_mount=0`（5,788 面）与小压板（260 面）逐三角形一致。
 > - **为什么取消底面槽**：0.4 mm 浅槽开在贴床面，既不能加支撑又形成短桥/悬空，打印风险大；底面全平后首层整面贴床最稳。
@@ -25,15 +26,18 @@
 | `camera_mount.scad` | 参数化源码；当前车架版参数默认 `chassis_mount=1`、`fpc_down=1`、`imu_mount=1`、`chassis_washer_depth_bottom=0.0` |
 | `check_stl.py` | 纯标准库 STL 自检（水密/连通/外廓/体积/顶槽与底平环检查）；`test_hardware_v633_stl.py` 有 5 项回归 |
 | `make_washer_pocket_views.py` | 生成当前核对图 `camera_mount_80_v633_washer_pockets.png` |
+| `make_mount_holes_views.py` | 生成 `camera_mount_80_mount_holes.png`（8×M3 孔位尺寸与实测对照） |
 | `make_chassis_mount_views.py` / `make_chassis_3wheel_views.py` / `make_front_view.py` / `make_side_view.py` / `make_imu_flat_views.py` | 生成底板/三轮/正视/侧视/IMU 托盘尺寸图 |
 | `make_base_mount_explainer.py` | 生成 `camera_mount_80_base_mount_explainer.png`（单面顶槽+加强耳解释图，v6.3.1；v6.3.3 适用） |
 | `make_imu_wiring.py` / `imu_pi5_wiring.png` | IMU 12 针模块→Pi 5 40-pin 接线图 |
 
-**当前必看核对图**：`camera_mount_80_v633_washer_pockets.png`（v6.3.3 单面顶槽/底面全平剖面、22 mm 螺柱与直接穿底板两种装法、螺丝长度表、底面布局、打印检查）。其他图：`camera_mount_80_chassis_mount.png`（底板固定俯视/剖面/高度）、`camera_mount_80_chassis_3wheel.png`（三轮底盘核对）、`camera_mount_80_base_mount_explainer.png`（单面顶槽+加强耳解释）、`camera_mount_80_imu_flat_dims.png`（IMU 托盘尺寸）、`camera_mount_front_dims.png`、`camera_mount_side_dims.png`。
+**当前必看核对图**：`camera_mount_80_v633_washer_pockets.png`（v6.3.3 单面顶槽/底面全平剖面、22 mm 螺柱与直接穿底板两种装法、螺丝长度表、底面布局、打印检查）、`camera_mount_80_mount_holes.png`（底板 8 孔位置/孔距与实测对照）。其他图：`camera_mount_80_chassis_mount.png`（底板固定俯视/剖面/高度）、`camera_mount_80_chassis_3wheel.png`（三轮底盘核对）、`camera_mount_80_base_mount_explainer.png`（单面顶槽+加强耳解释）、`camera_mount_80_imu_flat_dims.png`（IMU 托盘尺寸）、`camera_mount_front_dims.png`、`camera_mount_side_dims.png`。
 
 ![v6.3.3 核对图：底面全平 + 顶面沉台、两种装法与螺丝长度表](camera_mount_80_v633_washer_pockets.png)
 
 ![v6.3.3 底板固定俯视/剖面与高度](camera_mount_80_chassis_mount.png)
+
+![v6.3.3 底板 8×M3 孔位尺寸与实测对照](camera_mount_80_mount_holes.png)
 
 ![v6.3.3 IMU 托盘与排针定位尺寸](camera_mount_80_imu_flat_dims.png)
 
@@ -46,6 +50,21 @@
 - **底板固定（v6.3.1 起，v6.3.3 沿用）**：8×M3 孔由 Ø4.0 通孔改为 **Ø3.6 通孔 + 顶面 Ø7.4×1.6 垫片沉台**；因孔心距前/后缘仅 4.0 mm，原地开沉台只剩 0.3 mm 边，故每孔加 **Ø11.2 加强耳**（前/后各凸 1.6 mm，沉台外壁 1.9 mm，底板余厚 6.4 mm）。
 - **底面全平（v6.3.3）**：底面 z=0 不再开任何垫片槽；首层整面贴床、无需支撑；底面与 22 mm 螺柱顶面直接接触。
 - **底盘布局**：前装/后装两用；孔位 X=±52/±28（对应车底板 x=12/36/92/116）、Y=+4/-26（对应前 y≈20.4/50.4、后 y≈142.3/172.3），即 24×30 孔组；前缘/后缘孔心距 4.0、加耳后最小边 1.9。
+
+### 孔位尺寸核对（2026-12-31 用户实测对照）
+
+尺寸图：`camera_mount_80_mount_holes.png`（由 `make_mount_holes_views.py` 生成，主视图 + 实测对比表 + STL 验证表）。**测绘对象**：底板本体 128×38×8；长轴 X=128 与车轮平行（水平），Y 深 38 与车轮垂直（前缘 Y=+8 在车头方向）；**不要把 Ø11.2 加强耳算进长度/深度基准**（耳只在前后各凸 1.6，长边两端没有耳）。8 孔中心在 STL 中精确位于 `(X=±52, ±28) × (Y=+4, −26)`，即：
+
+| 测量项 | STL 设计值 | 原始底板图/依据 | 你 2026-12-31 约量 | 差值 |
+|---|---|---|---|---|
+| 同侧两列（沿长轴 X） | **24 mm**（X=±52 到 ±28） | 产品图标注 24 | ≈2.5 cm = 25 mm | +1 mm |
+| 前后两排（垂直长轴 Y） | **30 mm**（Y=+4 到 −26） | 产品图标注 30 | ≈3.0 cm = 30 mm | 0 |
+| 左右内侧两列（内距） | **56 mm**（X=−28 到 +28） | 由 128 总长与 24+12 边距推得；像素拟合 x=36/92 | ≈5.5 cm = 55 mm | −1 mm |
+| 左右外侧两列（外跨） | **104 mm**（X=−52 到 +52） | 像素拟合 x=12/116；图纸 24+56+24 | ≈10.5 cm = 105 mm | +1 mm |
+
+- **结论**：你的 4 项约量与图纸/STL 全部在 **1 mm 内**；原始底板图（工作区 `runs/chassis_mount/overlay_check.png`、`holes_top.png`、`holes_bottom.png`）明确标同侧 **24**、排距 **30**；当前 STL 与图纸和 2026-12-26 像素拟合（±0.2 mm）一致，**可以直接打样/试装**。
+- 你的 2.5 / 5.5 / 10.5 cm 很可能是尺量取整（±1 mm）；但 X 向 3 个差值同向，正式锁紧前建议卡尺复核车底板孔距。**若卡尺确认实际为 25 / 55 / 105 mm**：现 STL 每孔约偏 0.5 mm（Ø3.6 孔对 M3 单边余 0.3 mm），需把 SCAD 的 `chassis_hole_x_out=52.5`、`chassis_hole_x_in=27.5`（Y 不变）后重导 STL 并更新图/文档。
+- 怎么量：从底板左端面到 4 列孔心依次应为 **12 / 36 / 92 / 116 mm**；同侧两列 24、内距 56、外跨 104；两排距 30、孔心距前/后长边各 4；长轴 128（与车轮平行）。前缘两角 3×3 倒角，前缘 Y=+8（朝向车头）。
 
 ## 关键尺寸（mm）
 
@@ -112,7 +131,7 @@ python3 check_stl.py stl/camera_mount_b80_fpc_down_imu.stl
   5. IMU 小压板 6.0×26.5×3.0，放在两排排针之间压 PCB 中央；2×M2×10 底部装入 + 顶部螺母槽；螺钉 x=±9.75、y=-19.5。
   6. 用户实测 M3 垫片 OD≈7.0 / ID≈4.0 / t<1 mm；按 t=0.5–0.9 估算沉台与螺丝长度。
   7. 22 mm M3 六角母-母螺柱：上 M3×14 入柱 6.7–7.1（需螺纹≥7.5 或通孔）；浅螺纹改 M3×12 入柱 4.7–5.1（需≥5.5）；下 M3×8 在 3 mm 板无底垫片时入柱 5.0，加底垫片（0.5–0.9）时 4.1–4.5（可用，要更长换 M3×10）；M3×5 仅适合车底板≤2 mm 且不加底垫片。
-  8. 车底板厚按 3 mm 估算；24×30 孔组由用户两张图片像素拟合（±0.2 mm）：前组 y≈20.4/50.4、后组 y≈142.3/172.3、x≈12/36/92/116；打印/安装前用卡尺或纸样复核。
+  8. 车底板厚按 3 mm 估算；24×30 孔组由原始底板图标注（同侧 24、排距 30）与两张图片像素拟合（±0.2 mm）：前组 y≈20.4/50.4、后组 y≈142.3/172.3、x≈12/36/92/116；2026-12-31 用户约量 2.5×3 / 5.5 / 10.5 cm 与 STL 24×30 / 56 / 104 mm 差 ≤1 mm（见“孔位尺寸核对”）；打印/安装前仍建议卡尺复核。
   9. Ø25 万向轮安装高 33、孔距 30×24；前装支架覆盖后半，万向轮安装面/电机支架调平 0.5 mm。
   10. 打印方向：底板贴床、立板朝上；无需支撑；PETG 优先；0.2 mm 层高、3–4 圈壁、25% 填充、brim 3–5 mm、不缩放。
   11. 底面全平（v6.3.3）：无底槽、无底垫片槽；底垫片放在车底板底面/螺母侧；若在支架与螺柱间夹垫片，需按实际厚度重新核算顶部螺丝入柱。

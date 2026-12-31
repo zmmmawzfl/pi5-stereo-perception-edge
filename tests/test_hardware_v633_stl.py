@@ -5,6 +5,7 @@ import importlib.util
 import io
 import pathlib
 import re
+import struct
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -88,6 +89,37 @@ class HardwareV633Tests(unittest.TestCase):
             rc = self.check.main([str(STL)])
         self.assertEqual(rc, 0)
         self.assertIn('PASS: v6.3.3', buf.getvalue())
+
+    def test_hole_pattern_and_figure_match_product_drawing(self):
+        scad = (HW / 'camera_mount.scad').read_text(encoding='utf-8')
+        vals = {}
+        for key in ('chassis_hole_x_out', 'chassis_hole_x_in',
+                    'chassis_hole_y_front', 'chassis_hole_row_dy'):
+            m = re.search(r'%s\s*=\s*([0-9.]+)' % key, scad)
+            self.assertIsNotNone(m, key)
+            vals[key] = float(m.group(1))
+        self.assertEqual(vals, {
+            'chassis_hole_x_out': 52.0, 'chassis_hole_x_in': 28.0,
+            'chassis_hole_y_front': 4.0, 'chassis_hole_row_dy': 30.0,
+        })
+        within = vals['chassis_hole_x_out'] - vals['chassis_hole_x_in']
+        inner = 2.0 * vals['chassis_hole_x_in']
+        outer = 2.0 * vals['chassis_hole_x_out']
+        self.assertEqual((within, inner, outer), (24.0, 56.0, 104.0))
+        expected = {(sx * hx, hy) for hx in (52.0, 28.0) for sx in (-1, 1)
+                    for hy in (4.0, -26.0)}
+        self.assertEqual(set(self.check.EXPECTED['hole_centers']), expected)
+        fig = HW / 'camera_mount_80_mount_holes.png'
+        self.assertTrue(fig.is_file())
+        data = fig.read_bytes()
+        self.assertEqual(data[:8], b'\x89PNG\r\n\x1a\n')
+        self.assertEqual(struct.unpack('>II', data[16:24]), (1800, 1170))
+        script = (HW / 'make_mount_holes_views.py').read_text(encoding='utf-8')
+        self.assertIn('camera_mount_80_mount_holes.png', script)
+        readme = (HW / 'README.md').read_text(encoding='utf-8')
+        for token in ('camera_mount_80_mount_holes.png', '24×30', '56 mm', '104 mm',
+                      '12 / 36 / 92 / 116', '2.5 / 5.5 / 10.5', 'overlay_check.png'):
+            self.assertIn(token, readme)
 
 
 if __name__ == '__main__':

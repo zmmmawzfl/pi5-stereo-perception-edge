@@ -1,7 +1,7 @@
 # MD-AT8236 V1.0 双路电机驱动（Raspberry Pi 5 / Edge）
 
-> 状态：2026-12-30 按实物照片核对模块为 **MD-AT8236 V1.0**（2×AT8236、2×7 排针、无编码器接口/ENA/STBY）；电机自带 6-pin 编码器线，本阶段暂不接。2026-12-30 首次仅 Pi 侧接线的 GPIO/lgpio 检查见 §5.3（模块无 ID，不能枚举；VM/电机未接，真实电机仍未上电）。
-> 接线图（含线色/电机 6-pin 线色）：[motor_at8236_wiring.png](images/motor_at8236_wiring.png)（由 `hardware/make_motor_wiring.py` 生成）。
+> 状态：2026-12-30 按实物照片核对模块为 **MD-AT8236 V1.0**（2×AT8236、2×7 排针、无编码器接口/ENA/STBY）；电机自带 6-pin 编码器线，本阶段暂不接。2026-12-30 首次仅 Pi 侧接线的 GPIO/lgpio 检查见 §5.3（模块无 ID，不能枚举；VM/电机未接，真实电机仍未上电）。2026-12-31 新增霍尔编码器接线示意图与软件/硬件 PWM 说明（§1.5、§2.1），接线逻辑与默认配置未改。
+> 接线图（含线色/电机 6-pin 线色）：[motor_at8236_wiring.png](images/motor_at8236_wiring.png)（由 `hardware/make_motor_wiring.py` 生成）；编码器/6-pin 分流示意图：[motor_encoder_wiring.png](images/motor_encoder_wiring.png)（由 `hardware/make_encoder_wiring.py` 生成）。
 > 软件默认 **dry-run / enable_motors: false**：不初始化 lgpio、不输出真实 PWM；真实输出需三重联锁，见 §4.1。
 > 说明：代码、dry-run 与测试已验证；**真实电机尚未上电试转**（待接好 VM/电机后按 §6 架空测试）。本机 lgpio 0.2.2 已装，`/dev/gpiochip0` 存在，用户 `chenai` 在 `gpio` 组；2026-12-30 仅 Pi 侧接线检查见 §5.3。
 
@@ -65,6 +65,8 @@
 
 电机自带的 6-pin 线中，红/白只接电机电源（AOUT/BOUT），**蓝/黑/黄/绿是编码器线，直接接 Raspberry Pi，不接 MD-AT8236**（模块没有编码器接口）。按当前配置预留的引脚：
 
+> 接线示意图（6-pin 线束分流、Pi 5 40-pin 高亮、引脚对照表、PWM 选择）：[motor_encoder_wiring.png](images/motor_encoder_wiring.png)。
+
 | 电机 6-pin 线 | 功能 | 接到哪里 | 说明 |
 |---|---|---|---|
 | 蓝 | 编码器电源 + | Pi **3.3V**（物理 Pin 1 或 17） | 按电机照片图例为 3.3V；接前确认电机编码器额定电压，**不要接 Pi 5V**（Pin 2/4）或电机 VM |
@@ -90,6 +92,16 @@
 - 模块也支持慢衰减（IN1=1/IN2=PWM 或 IN1=PWM/IN2=1），当前代码不启用，保持默认。
 - PWM 频率：模块支持 0–100kHz；lgpio 软件 PWM 默认 **500Hz**（可调 0.1–10000Hz）。500Hz 可能有轻微可闻啸叫；50Hz 更明显；过高增加 CPU/抖动。内核 PWM GPIO12/13 当前被占用，未使用。
 - 输入高电平 3.3V（Pi GPIO）即可；VIN 虽耐压 5.25V，但不要用 5V 驱动 Pi 输入。
+
+### 2.1 要不要改用硬件 PWM？
+
+**结论：现阶段不用改硬件 PWM，继续用 lgpio 软件 PWM；先把 500Hz 作为基线，若啸叫明显可把 `pwm_frequency_hz` 调到 1–5kHz 试。** 等以后做编码器速度闭环/高精度调速、实测软件 PWM 抖动成为瓶颈时，再评估硬件 PWM 并单独做 A/B 与验证。依据（2026-12-31 在 Pi 5 上核对）：
+
+- **当前实现**：`LgpioBackend` 调 `lgpio.tx_pwm` 软件 PWM，默认 500Hz、允许 0.1–10000Hz；引脚为 BCM17/18（左）与 22/23（右）。模块支持 0–100kHz；500Hz 可能有轻微可闻啸叫，软件频率越高 CPU 占用/抖动越大。
+- **Pi 5 硬件 PWM 可用脚**：硬件 PWM0/PWM1 只能路由到 **GPIO12/13**（alt0）或 **GPIO18/19**（alt5）等固定脚（见 `/boot/firmware/overlays/README`）；当前 `/boot/firmware/config.txt` 已有 `dtoverlay=pwm-2chan,pin=12,func=4,pin2=13,func2=4`，`pinctrl 12/13` 显示 PWM0_CHAN0/1；**GPIO17/22/23 不支持硬件 PWM**，GPIO18 当前是左电机 IN2、GPIO19 未启用 PWM。
+- **为什么不能只改一个开关**：当前快衰减方案中，正转 PWM 加在 IN1、反转 PWM 加在 IN2，每个电机两脚都可能需要 PWM；两路硬件 PWM 通道无法直接覆盖四路输入。若改接线/overlay 把两路电机各挪到一个硬件 PWM 脚，还要重设方向脚与慢衰减/使能逻辑；`pwm-pio` overlay 虽可在 Pi 5 任意 GPIO0–27 出最多 4 路 PIO PWM，但需要新的内核 PWM 后端，不是现有 lgpio 代码的配置项。
+- **当前收益/风险**：真实电机尚未上电，机械/电气/转向/温升都未验证；此时改接线和 overlay 只会增加新变量。软件 PWM 在 500Hz–5kHz 足够完成首次点动、差速混控与低速度闭环验证；等编码器读取、测速和速度环做完，再用实测抖动/噪声决定是否切换。
+- 如果以后切换：必须同步修改 `configs/drive/motor_at8236.yaml` 的 `pins.left/right`、overlay/启动配置、`at8236.py` 后端（或新增硬件 PWM 后端），并重新跑 dry-run/点动/看门狗/限幅/编码器闭环测试；不要只改一行频率就上电。
 
 ## 3. 软件结构
 
@@ -229,7 +241,7 @@ dry-run 实测输出（2026-12-29）：
 
 - **dry-run 正常、真实输出不动？** 检查三重联锁（YAML true + `--backend lgpio` + `--enable`）；确认 lgpio 导入、`/dev/gpiochip0` 存在、用户在 `gpio` 组；查 YAML 引脚与物理接线；看电机电源 VM 5–17V 与共地；看是否被看门狗/限幅/重复 seq 拒绝。
 - **某侧反转？** 改 `left_invert/right_invert` 或 `--left-invert`/`--right-invert`；不要改接线。
-- **声音大/啸叫？** lgpio 软件 PWM 默认 500Hz，可试 1000–5000Hz（`--pwm-frequency-hz`），但别超过 10000；硬件 PWM GPIO12/13 被 pwm-2chan 占用，当前不用。
+- **声音大/啸叫？** lgpio 软件 PWM 默认 500Hz，可试 1000–5000Hz（`--pwm-frequency-hz`），但别超过 10000；要不要改硬件 PWM 见 §2.1（结论：现阶段不改）。
 - **限幅/看门狗/斜坡怎么调？** YAML 或 CLI 覆盖；`timeout 0` 会告警关看门狗，仅调试。
 - **怎么只测逻辑不发 PWM？** 保持默认（dry + enable_motors false），或显式 `--backend dry`；`--enable` 配 dry 会报错。
 - **编码器接口？** 模块实物无编码器接口；电机自带的 6-pin 编码器线（蓝/黑/黄/绿）本阶段不接、各自绝缘；YAML 的 `encoders` 是预留 BCM GPIO（20/21、26/27 = 物理 Pin38/40/37/13），当前不读取。
@@ -240,7 +252,7 @@ dry-run 实测输出（2026-12-29）：
 
 - **真实电机未通电试转**：当前验证到配置/逻辑/dry-run/单元测试；2026-12-30 首次仅 Pi 侧接线时已验证 lgpio 初始化、GPIO 输入高阻/无短路与左右 5% 短时 PWM（见 §5.3），但 VM/电机未接，**模块功率级与电机转向/温升/堵转保护仍未验证**，需接好 VM+电机后按 §6 验证。
 - 未接编码器（电机自带 6-pin 编码器线，但模块无接口）、无速度闭环、无真实里程计；`geometry` 是占位值，需实测轮径/轮距。
-- lgpio 软件 PWM 有 CPU/抖动限制；高频率/低实时性下占空比可能抖动；不适合高精度速度控制。
+- lgpio 软件 PWM 有 CPU/抖动限制；高频率/低实时性下占空比可能抖动；不适合高精度速度控制（硬件 PWM 取舍见 §2.1）。
 - 无硬件过流/过温/反接保护（依赖模块与外部保险）；单路 3A/峰值 6A，电机堵转可能触发模块保护/损坏。
 - ZMQ 无认证/加密；默认仅本机 `127.0.0.1`；跨机需显式绑定且限隔离网络。
 - 无真实底盘 Nav2 闭环；`fake_base` 只用于 bench。
@@ -248,6 +260,7 @@ dry-run 实测输出（2026-12-29）：
 ## 10. 相关文件
 
 - 接线图（含线色/电机 6-pin 线色）：[images/motor_at8236_wiring.png](images/motor_at8236_wiring.png) / 生成脚本 `hardware/make_motor_wiring.py`
+- 编码器/6-pin 分流接线图：[images/motor_encoder_wiring.png](images/motor_encoder_wiring.png) / 生成脚本 `hardware/make_encoder_wiring.py`
 - 配置：`configs/drive/motor_at8236.yaml`
 - 代码：`pi/drive/`、`pi/tools/`
 - 测试：`tests/test_at8236_drive.py`、`test_drive_config.py`、`test_diff_drive.py`、`test_motor_controller.py`、`test_motor_probe.py`、`test_cmd_vel_drive.py`
