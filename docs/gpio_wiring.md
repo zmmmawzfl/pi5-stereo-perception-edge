@@ -90,9 +90,9 @@ IMU 的 SPI0 与电机/编码器无冲突；详细 IMU 接线与验证见 [imu.m
 
 ### 2.5 软件/待办状态
 
-- 当前驱动默认仍 **dry-run + enable_motors: false**；编码器 4 个 GPIO **仍仅预留，软件不读取、不参与速度闭环/里程计**。
+- 当前驱动默认仍 **dry-run + enable_motors: false**；编码器 4 个 GPIO 已有只读 `pi.tools.encoder_read`（只 claim input + 内上拉，见 `docs/motor_drive.md` §5.5）；**不参与速度闭环/里程计**。
 - 已完成：真实电机/霍尔低占空比点动诊断、改线（20/21/26/27）、四路复测、`encoder_watch` 只读工具。
-- 尚未做（完整清单见根 `PROJECT_PLAN.md` 与 `MAC_DSH_START_HERE.md` §5）：编码器软件读取/测速/方向相位、减速比/轮径标定、里程计、速度 PID/闭环、通电驱动下编码器联动复测、载重/温升/电流/堵转保护/长时间运行；v6.3.3 卡尺复核/打印；硬件 PWM 评估；Mac 全量/check_docs/A-B/在线 ROS；IMU/VIO/SLAM/Nav2 真机验收；弱纹理补测。
+- 尚未做（完整清单见根 `PROJECT_PLAN.md` §3.1）：方向相位/测速标定、减速比/轮径标定、里程计、速度 PID/闭环、通电驱动下编码器联动复测（重启后 0 边沿）、载重/温升/电流/堵转保护/长时间运行；v6.3.3 卡尺复核/打印；硬件 PWM 评估；IMU/VIO/SLAM/Nav2 真机验收；弱纹理补测。编码器只读软件 `encoder_read` 已完成（`docs/motor_drive.md` §5.5）；Mac 全量/check_docs/A-B/真实在线见根 `RESULTS_ARCHIVE.md` §50–§51。
 - 2026-12-31 实测记录（含原始计数/步骤）保存在本机工作区 `runs/motor_hall_test_20261231/README.md` 与 `encoder_watch_*.json`；仓库内以本页和 `docs/motor_drive.md` §5.4 为准。
 
 ## 3. 电源、地与保留脚（非 GPIO 信号）

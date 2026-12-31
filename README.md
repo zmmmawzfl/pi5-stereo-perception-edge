@@ -153,7 +153,7 @@ Host 先起订阅端，再起 Edge；PUB/SUB 不保留历史。默认帧端口 5
 - 40 fps 曝光预算只有约 25 ms，低光噪声明显；默认 30 fps，弱光可退回 15 fps。
 - raw BGR 带宽高，只用于离线 A/B；生产默认 JPEG。
 - 更换镜头、支架或相机位置后必须重新标定。
-- MD-AT8236 V1.0 驱动（2026-12-30 按实物核对；2×7 排针、模块无编码器接口/ENA/STBY；电机自带 6-pin 编码器线已接 Pi）2026-12-30 首次仅 Pi 侧接线通过 GPIO 高阻/无短路、lgpio 初始化与左右 5% 短时 PWM 检查（`docs/motor_drive.md` §5.3）；**2026-12-31 已完成真实电机上电点动、霍尔诊断，并改线复测四路正确**：左右电机均由对应侧正常驱动，四路霍尔均有正交输出；改线后四路在目标脚 GPIO20/21/26/27（旧 Pin36/Pin35 空出，`docs/motor_drive.md` §5.4）。编码器软件仍不读取、无速度闭环/里程计；低占空比 8% 接近启动死区，建议 0.15–0.25 起步并确认 VM 供电/共地。**PWM：现阶段用 lgpio 软件 PWM（默认 500Hz），不改硬件 PWM**（依据见 `docs/motor_drive.md` §2.1）。真实输出必须同时满足 `backend=lgpio`、配置 `enable_motors: true`、命令行 `--enable`，首次上电必须架空车轮、小占空比、手边可断电。
+- MD-AT8236 V1.0 驱动（2026-12-30 按实物核对；2×7 排针、模块无编码器接口/ENA/STBY；电机自带 6-pin 编码器线已接 Pi）2026-12-30 首次仅 Pi 侧接线通过 GPIO 高阻/无短路、lgpio 初始化与左右 5% 短时 PWM 检查（`docs/motor_drive.md` §5.3）；**2026-12-31 已完成真实电机上电点动、霍尔诊断，并改线复测四路正确**：左右电机均由对应侧正常驱动，四路霍尔均有正交输出；改线后四路在目标脚 GPIO20/21/26/27（旧 Pin36/Pin35 空出，`docs/motor_drive.md` §5.4）。编码器只读软件 `pi.tools.encoder_read` 已实现（`docs/motor_drive.md` §5.5，16 tests，未过通电联动）；仍无速度闭环/里程计；低占空比 8% 接近启动死区，建议 0.15–0.25 起步并确认 VM 供电/共地。**PWM：现阶段用 lgpio 软件 PWM（默认 500Hz），不改硬件 PWM**（依据见 `docs/motor_drive.md` §2.1）。真实输出必须同时满足 `backend=lgpio`、配置 `enable_motors: true`、命令行 `--enable`，首次上电必须架空车轮、小占空比、手边可断电。
 - IMU 原始流已验证（4 s 805 条、201 Hz、Host 0 坏消息）；Host 已有可选姿态/零偏估计（`pc/imu/attitude.py`、`imu_node --estimate-orientation/--remove-gyro-bias`）与可选语义 SLAM 偏航融合。相机已恢复并实测 30 fps + SyncMode（skew 中位 -0.017 ms、p95 0.028 ms）；IMU 与相机同时带载、轴/零偏/安装外参标定、`/imu/data` 接入 robot_localization/Nav2 仍待做。
 
 ## Makefile 快捷目标
@@ -179,6 +179,7 @@ Host 先起订阅端，再起 Edge；PUB/SUB 不保留历史。默认帧端口 5
 - [MD-AT8236 V1.0 双路电机驱动（接线图 / dry-run / 真实输出联锁）](docs/motor_drive.md)
 - [全部 GPIO 接线总表（电机/编码器/IMU，2026-12-31 实测）](docs/gpio_wiring.md)
 - [编码器只读监视工具（手动转轮/拔线定位，不驱动电机）](pi/tools/encoder_watch.py)
+- [编码器只读读取（四倍频计数/方向/invalid，可选 CPR→rpm；不驱动电机）](pi/tools/encoder_read.py)
 - [Host 文档](https://github.com/zmmmawzfl/pi5-stereo-perception-host)
 - [支架与硬件](hardware/README.md)
 - [v6.3.3 车架版打印说明](hardware/v6_imu_bar/README.md)

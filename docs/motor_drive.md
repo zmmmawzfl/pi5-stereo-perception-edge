@@ -3,7 +3,7 @@
 > 状态：2026-12-30 按实物照片核对模块为 **MD-AT8236 V1.0**（2×AT8236、2×7 排针、无编码器接口/ENA/STBY）。**2026-12-31 已完成真实电机上电点动、首次霍尔编码器诊断，并于当晚改线复测四路正确（GPIO20/21/26/27）**：左右电机均可由对应侧驱动、四路霍尔均有正交输出；首次诊断发现两根信号线插错（左绿 B=Pin36 应改 Pin40/GPIO21；右黄 A=Pin35 应改 Pin37/GPIO26），现已改线并复测通过，详见 §5.4 与 [gpio_wiring.md](gpio_wiring.md)。
 > 接线图（含线色/电机 6-pin 线色）：[motor_at8236_wiring.png](images/motor_at8236_wiring.png)（由 `hardware/make_motor_wiring.py` 生成）；编码器/6-pin 分流示意图：[motor_encoder_wiring.png](images/motor_encoder_wiring.png)（由 `hardware/make_encoder_wiring.py` 生成）；**全部 GPIO 总图（电机+编码器+IMU+电源）**：[gpio_all_wiring.png](images/gpio_all_wiring.png)（由 `hardware/make_gpio_wiring.py` 生成，说明见 [gpio_wiring.md](gpio_wiring.md)）；IMU 细节：[imu_wiring.png](images/imu_wiring.png)。
 > 软件默认 **dry-run / enable_motors: false**：不初始化 lgpio、不输出真实 PWM；真实输出需三重联锁，见 §4.1。
-> 说明：代码、dry-run 与测试已验证；**真实电机/霍尔已完成首次上电诊断**（§5.4；低占空比 8–12%，之后默认仍为 dry-run）。本机 lgpio 0.2.2 已装，`/dev/gpiochip0` 存在，用户 `chenai` 在 `gpio` 组。编码器软件读取/里程计/速度闭环仍未实现。
+> 说明：代码、dry-run 与测试已验证；**真实电机/霍尔已完成首次上电诊断**（§5.4；低占空比 8–12%，之后默认仍为 dry-run）。本机 lgpio 0.2.2 已装，`/dev/gpiochip0` 存在，用户 `chenai` 在 `gpio` 组。编码器只读软件已实现（§5.5，`pi.tools.encoder_read`）；里程计/速度闭环仍未实现。
 
 ## 1. 硬件与接线
 
@@ -25,7 +25,7 @@
 - 两侧的 VCC / VM / GND 各有一针；通常内部同名针相连（并联/备用），但接线前请用万用表/丝印复核。**从同一侧各取一针接线即可**（或仅用一侧）；只接 Pi 侧时，**另一侧同名 VCC/VM/GND 空着是正常的**。不要把两侧接成不同电压；GND 必须与 Pi、电池/电源负极共地。
 - 模块**没有编码器接口**（无编码器输出、无 ENA/STBY）；旧文档里的 Yahboom/PH2.0-6P 编码器假设已作废。
 - **电机自带 6-pin 编码器线**（按用户提供的电机照片图例）：红=电机电源 +（M2）、白=电机电源 −（M1）、蓝=编码器电源 + 3.3V、黑=编码器电源 − GND、黄/绿=信号反馈 C1/C2。6-pin 座照片方向 Pin1→6：Pin1 白(M−)、Pin2 黑(编码器−)、Pin3/4 黄/绿(C1/C2)、Pin5 蓝(3.3V)、Pin6 红(M+)；黄/绿具体 A/B 以实物通断为准。
-- 2026-12-31 已实际接线：红/白→AOUT/BOUT；蓝/黑/黄/绿已按 §1.5 接 Pi（实测两根信号线插错，见 §5.4）。编码器软件仍不读取；蓝/黑/黄/绿不要碰 VM/电机输出。
+- 2026-12-31 已实际接线：红/白→AOUT/BOUT；蓝/黑/黄/绿已按 §1.5 接 Pi（实测两根信号线插错，见 §5.4）。编码器只读软件见 §5.5（`encoder_read`）；蓝/黑/黄/绿不要碰 VM/电机输出。
 
 ### 1.2 与 Raspberry Pi 5 接线（本仓库默认配置）
 
@@ -51,7 +51,7 @@
 ### 1.3 保留/禁止占用的 GPIO
 
 - 以下为 **BCM GPIO 编号**（括号为 Pi 5 物理 Pin）：0/1（Pin27/28）保留（HAT ID）；8/9/10/11（Pin24/21/23/19）SPI0 / IMU（CS/SCLK/MISO/MOSI）；12/13（Pin32/33）内核 pwm-2chan；25（Pin22）可作 IMU 可选 INT1（见 `docs/imu.md`）。
-- 电机用 BCM 17/18/22/23（物理 Pin 11/12/15/16），不冲突。编码器目标 BCM 20/21/26/27（物理 Pin 38/40/37/13）；2026-12-31 已改线并复测四路正确（GPIO20/21/26/27；旧 Pin36/Pin35 空出），软件仍不读取，详见 [gpio_wiring.md](gpio_wiring.md)。
+- 电机用 BCM 17/18/22/23（物理 Pin 11/12/15/16），不冲突。编码器目标 BCM 20/21/26/27（物理 Pin 38/40/37/13）；2026-12-31 已改线并复测四路正确（GPIO20/21/26/27；旧 Pin36/Pin35 空出），2026-12-31 深夜已有只读 `encoder_read`（§5.5），详见 [gpio_wiring.md](gpio_wiring.md)。
 
 ### 1.4 接线检查（断电操作）
 
@@ -61,7 +61,7 @@
 4. 电池侧建议串开关/保险；上电前车轮架空、手边可立即断电。
 5. 若板载电源灯/芯片发烫、VM 电压异常，立即断电复查；不要带电插拔排针。
 
-### 1.5 霍尔编码器接线（2026-12-31 已接；当前软件不读取）
+### 1.5 霍尔编码器接线（2026-12-31 已接；软件只读计数见 §5.5）
 
 电机自带的 6-pin 线中，红/白只接电机电源（AOUT/BOUT），**蓝/黑/黄/绿是编码器线，直接接 Raspberry Pi，不接 MD-AT8236**（模块没有编码器接口）。按当前配置预留的引脚（**2026-12-31 实测两根插错，见 §5.4；下面是目标脚**）：
 
@@ -76,8 +76,8 @@
 
 - 黄/绿哪根是 C1/A、哪根是 C2/B 以实物通断和转向为准；如果计数方向相反，交换该轮 A/B 两根线或以后在软件里取反，不必改电机线。
 - Pin1→6 的线序按原图主图引脚定义（Pin1 白/电机−、Pin2 黑/编码器−、Pin3 黄/C1、Pin4 绿/C2、Pin5 蓝/3.3V、Pin6 红/电机+）；插头若从另一面看线序会镜像（红在最上、白在最下），接线以 Pin 定义、丝印和通断为准。
-- 霍尔编码器常见为开漏/集电极开路输出：若以后读取时计数不稳，需要在读取代码里打开 Pi 内部上拉（或加外部 3.3V 上拉电阻）；不要把信号线接到 5V 或 VM。
-- **当前代码仅预留，不初始化、不读取这 4 个 GPIO，也不参与速度闭环/里程计**（`pi/drive/config.py` 只做范围/保留/冲突校验）；2026-12-31 已接编码器，可用 [encoder_watch.py](../pi/tools/encoder_watch.py) 只读观察，诊断见 §5.4。
+- 霍尔编码器常见为开漏/集电极开路输出：`encoder_read` 会对这 4 个 GPIO claim input 并打开 **Pi 内部上拉**；不要把信号线接到 5V 或 VM。
+- 2026-12-31 已接编码器：`encoder_read` 只读四倍频计数/方向（§5.5），`encoder_watch` 做逐脚边沿诊断（§5.4）；**不写 PWM、不参与速度闭环/里程计**（`pi/drive/config.py` 只做范围/保留/冲突校验）。
 
 ## 2. 真值表与 PWM 模式
 
@@ -112,9 +112,11 @@
 - `pi/drive/diff_drive.py`：差速运动学与限幅（纯逻辑）：`v_left = v - ω·track/2`，`v_right = v + ω·track/2`；任一轮超过 `max_wheel_speed_mps` 时按比例同时缩小；占空比 = 轮速 / `max_wheel_speed_mps`。
 - `pi/drive/controller.py`：`MotorController`（指令限幅、混合、看门狗、斜坡、空闲/停车状态）。
 - `pi/drive/config.py`：YAML 严格校验（未知字段/重复键/类型/范围/GPIO 保留冲突均报带路径错误）。
+- `pi/drive/encoder.py`：`QuadratureDecoder` 正交四倍频状态机 + `monitor_encoders` 轮询汇总（纯逻辑、可注入读脚/时钟）。
+- `pi/tools/encoder_read.py`：只读编码器 CLI（四倍频计数/方向/invalid，可选 CPR→rpm；不驱动电机）。
 - `pi/tools/motor_probe.py`：单/双电机点动探针。
 - `pi/tools/cmd_vel_drive.py`：ZMQ PULL 接收 Host `/cmd_vel` 桥接 JSON → 电机。
-- 配置：`configs/drive/motor_at8236.yaml`；测试：`tests/test_at8236_drive.py`、`test_drive_config.py`、`test_diff_drive.py`、`test_motor_controller.py`、`test_motor_probe.py`、`test_cmd_vel_drive.py`。
+- 配置：`configs/drive/motor_at8236.yaml`；测试：`tests/test_at8236_drive.py`、`test_drive_config.py`、`test_diff_drive.py`、`test_motor_controller.py`、`test_motor_probe.py`、`test_cmd_vel_drive.py`、`test_encoder_read.py`。
 
 ### 3.2 控制链路
 
@@ -142,7 +144,7 @@ Host（ROS 2/Nav2）→ `cmd_vel_bridge`（/cmd_vel → ZMQ PUSH）→ Pi `cmd_v
 | `max_linear_mps / max_angular_rps` | 0.35 / 1.2 | 指令限幅；超限拒绝 |
 | `left_invert / right_invert` | false | 方向反了改这里（不改接线） |
 | `pins.left` / `pins.right` | 17/18、22/23 | 左 AIN1/AIN2、右 BIN1/BIN2 |
-| `encoders.left/right` | BCM 20/21、26/27（物理 Pin38/40/37/13） | **仅预留**；2026-12-31 已改线并复测四路正确（四路在 GPIO20/21/26/27；旧 Pin36/Pin35 空出），软件仍不读取、不参与闭环（§5.4） |
+| `encoders.left/right` | BCM 20/21、26/27（物理 Pin38/40/37/13） | **只读软件**（§5.5，`encoder_read`）；2026-12-31 已改线并复测四路正确（四路在 GPIO20/21/26/27；旧 Pin36/Pin35 空出），不参与闭环（§5.4） |
 | `geometry.wheel_radius_m / track_width_m` | 0.0325 / 0.16 | **占位值**，必须实测后修改；track 参与混控，半径当前仅校验/预留 |
 | `geometry.max_wheel_speed_mps` | 0.35 | 单轮线速度上限；占空比 = 轮速 / 该值 |
 
@@ -233,8 +235,23 @@ dry-run 实测输出（2026-12-29）：
 - **改线后复测（2026-12-31 22:03，`encoder_watch`，165.69 s）**：右转 → GPIO26=363、GPIO27=362；左转 → GPIO20=589、GPIO21=589；旧 GPIO16/19 全程 0；四路均在目标脚、正交正常；记录见本机 `runs/motor_hall_test_20261231/encoder_watch_left_check.json`。
 - **只读定位工具**：`python -m pi.tools.encoder_watch --seconds 180` 只读监视 GPIO16/19/20/21/26/27（内部上拉、不驱动电机），每 0.5 s 输出区间/累计边沿，适合手动转轮/拔线定位；改线后重测应见四路（20/21/26/27）均有计数。
 - **方向**：左正占空比 A 超前 B、右正占空比 B 超前 A；通常与左右镜像安装或右侧电源/信号线对调有关。装车后目测同号命令下两轮方向，再设 `left_invert`/`right_invert` 或读数取反，不能仅凭相位判为接错。
-- **仍未完成**：减速比/轮径、编码器软件读取、通电驱动下编码器联动复测、速度闭环/里程计、载重/温升/长时间运行、真实底盘/VIO/Nav2。
+- **仍未完成**：减速比/轮径、通电驱动下编码器联动复测、速度闭环/里程计、载重/温升/长时间运行、真实底盘/VIO/Nav2。
 - **总表/总图**：[gpio_wiring.md](gpio_wiring.md)、[gpio_all_wiring.png](images/gpio_all_wiring.png)。
+
+### 5.5 `pi.tools.encoder_read`（编码器只读读取，2026-12-31 新增）
+
+`pi/drive/encoder.py` 的 `QuadratureDecoder` 是两相 2-bit 四倍频状态机：正向序列 00→01→11→10→00，每步 ±1；两位同时变化记 `invalid`、不计数；`invert` 取反，`swap` 交换 A/B（CLI 未暴露 swap）。`monitor_encoders` 用可注入的读脚/时钟做轮询，并汇总每侧 `count` / `valid_edges` / `invalid` / `direction`（forward/reverse/idle）/ `counts_per_s`。
+
+```bash
+cd /home/chenai/桌面/深度/raspberry-pi
+.venv/bin/python -m pi.tools.encoder_read --seconds 10 --interval 1 --out runs/encoder_read.json
+# 方向反了加 --left-invert / --right-invert；已知每转四倍频计数时加 --left-cpr 44 --right-cpr 44 换算 rpm
+```
+
+- 脚位取自 YAML `encoders`（left a/b=20/21、right a/b=26/27）；lgpio claim input + **内部上拉**，退出时释放。**只读，不写 PWM、不驱动电机、不需要 `--enable`**。
+- 有 `--left-cpr/--right-cpr` 时每侧增加 `counts_per_rev`、`rev_per_s`、`rpm`；JSON 顶层为 `tool`、`requested_seconds`、`elapsed_s`、`left`、`right`、`stopped_by_signal`、`started_at`。
+- 单测 `tests/test_encoder_read.py` 16 tests OK。2026-12-31 真机：静态 2 s 四路全 0；重启后 `motor_probe` 报 applied duty，但 0.2 / 0.5 / 1.0 占空比下 `encoder_read` / `encoder_watch` 都是 0 边沿（当时电机不转；重启前 23:34 全速可转）→ **通电电机→编码器联动仍未验证**，先查 VM 供电/线束。
+- 已知用户口述：两电机 170 rpm、减速比 35；每转计数（PPR/CPR）未知，暂不写 `--left-cpr/--right-cpr` 的实测值。
 
 ## 6. 首次上电与安全顺序
 
@@ -262,14 +279,14 @@ dry-run 实测输出（2026-12-29）：
 - **声音大/啸叫？** lgpio 软件 PWM 默认 500Hz，可试 1000–5000Hz（`--pwm-frequency-hz`），但别超过 10000；要不要改硬件 PWM 见 §2.1（结论：现阶段不改）。
 - **限幅/看门狗/斜坡怎么调？** YAML 或 CLI 覆盖；`timeout 0` 会告警关看门狗，仅调试。
 - **怎么只测逻辑不发 PWM？** 保持默认（dry + enable_motors false），或显式 `--backend dry`；`--enable` 配 dry 会报错。
-- **编码器接口？** 模块实物无编码器接口；电机自带的 6-pin 编码器线（蓝/黑/黄/绿）直接接 Pi（2026-12-31 已接、完成只读诊断，并于当晚改线复测四路正确：左黄 Pin38、左绿 Pin40、右黄 Pin37、右绿 Pin13 = GPIO20/21/26/27；见 §5.4 与 [gpio_wiring.md](gpio_wiring.md)）；YAML 的 `encoders` 预留 BCM GPIO（20/21、26/27 = 物理 Pin38/40/37/13），软件当前不读取。
+- **编码器接口？** 模块实物无编码器接口；电机自带的 6-pin 编码器线（蓝/黑/黄/绿）直接接 Pi（2026-12-31 已接、完成只读诊断，并于当晚改线复测四路正确：左黄 Pin38、左绿 Pin40、右黄 Pin37、右绿 Pin13 = GPIO20/21/26/27；见 §5.4 与 [gpio_wiring.md](gpio_wiring.md)）；YAML 的 `encoders` 为 BCM GPIO（20/21、26/27 = 物理 Pin38/40/37/13）；2026-12-31 已有只读工具 `pi.tools.encoder_read`（§5.5），仍无速度闭环/里程计。
 - **为什么另一侧 VCC/VM/GND 还空着？** 模块两侧各有一组同名电源/地针，通常内部并联；只接一侧即可，另一侧空置正常。不要把两侧接不同电压（如一侧 3.3V、另一侧 5V）。
 - **Pi 能检测到 MD-AT8236 吗？** 不能枚举：模块没有 I2C/SPI/ID；只能靠 GPIO/万用表/低占空比点动验证（见 §5.3、§5.4）。2026-12-30 仅 Pi 侧接线时电机未接未转；2026-12-31 接上 VM/电机后已低占空比点动并读到霍尔信号。
 
 ## 9. 已知限制与未验证项
 
 - **真实电机仅完成低占空比短时点动、霍尔诊断与改线后四路复测**（2026-12-31，§5.4）：左右驱动通路、四路霍尔正交输出及改线后脚位（20/21/26/27）已验证；但转向、通电驱动+编码器联动、载重、温升、电流、堵转保护、长时间运行仍未验证，载重/装车测试需按 §6 架空起步。
-- 2026-12-31 已接编码器、完成只读诊断并改线复测四路正确（GPIO20/21/26/27，§5.4），但软件仍未读取编码器、无速度闭环、无真实里程计；`geometry` 是占位值，需实测轮径/轮距与减速比。
+- 2026-12-31 已接编码器、完成只读诊断并改线复测四路正确（GPIO20/21/26/27，§5.4），并新增只读软件解码 `pi.tools.encoder_read`（§5.5，16 项单测）；但通电电机→编码器联动复测仍未通过（重启后测 0 边沿），无速度闭环、无真实里程计；`geometry` 是占位值，需实测轮径/轮距与减速比。
 - lgpio 软件 PWM 有 CPU/抖动限制；高频率/低实时性下占空比可能抖动；不适合高精度速度控制（硬件 PWM 取舍见 §2.1）。
 - 无硬件过流/过温/反接保护（依赖模块与外部保险）；单路 3A/峰值 6A，电机堵转可能触发模块保护/损坏。
 - ZMQ 无认证/加密；默认仅本机 `127.0.0.1`；跨机需显式绑定且限隔离网络。
@@ -282,8 +299,9 @@ dry-run 实测输出（2026-12-29）：
 - 全部 GPIO 接线总图：[images/gpio_all_wiring.png](images/gpio_all_wiring.png) / 脚本 `hardware/make_gpio_wiring.py`；总表 [gpio_wiring.md](gpio_wiring.md)
 - IMU 接线图：[images/imu_wiring.png](images/imu_wiring.png) / 脚本 `hardware/make_imu_wiring.py`
 - 编码器只读监视：[pi/tools/encoder_watch.py](../pi/tools/encoder_watch.py) / 测试 [tests/test_encoder_watch.py](../tests/test_encoder_watch.py)
+- 编码器软件读取：[pi/drive/encoder.py](../pi/drive/encoder.py)、[pi/tools/encoder_read.py](../pi/tools/encoder_read.py) / 测试 [tests/test_encoder_read.py](../tests/test_encoder_read.py)
 - 配置：`configs/drive/motor_at8236.yaml`
 - 代码：`pi/drive/`、`pi/tools/`
-- 测试：`tests/test_at8236_drive.py`、`test_drive_config.py`、`test_diff_drive.py`、`test_motor_controller.py`、`test_motor_probe.py`、`test_cmd_vel_drive.py`
+- 测试：`tests/test_at8236_drive.py`、`test_drive_config.py`、`test_diff_drive.py`、`test_motor_controller.py`、`test_motor_probe.py`、`test_cmd_vel_drive.py`、`test_encoder_read.py`
 - Host 侧：Host `macos-pc/docs/ROS2.md`（cmd_vel 桥接）、Host `macos-pc/docs/ROS2.md` Nav2 bench 说明
 - 根文档：`../../PROJECT_PLAN.md`、`../../RESULTS_ARCHIVE.md`
