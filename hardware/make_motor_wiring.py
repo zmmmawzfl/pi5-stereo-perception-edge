@@ -229,12 +229,12 @@ ey = 812
 notes = [
     '• 接线前断电：先接逻辑与地，再接电机与 VM；电池串开关/保险；车轮架空、手边可断电。',
     '• 上电前核对：VCC=3.3V（对 GND）、VM=5–17V、GND 共地；Pin2/4 的 5V 严禁接 VCC；电机红线→AOUT1/BOUT1，白线→AOUT2/BOUT2。',
-    '• 编码器四线（蓝/黑/黄/绿）接 Pi 3.3V/GND 与 GPIO20/21/26/27（Pin38/40/37/13）；2026-12-31 实测：左绿 Pin36→应 Pin40、右黄 Pin35→应 Pin37。',
+    '• 编码器四线（蓝/黑/黄/绿）接 Pi 3.3V/GND 与 GPIO20/21/26/27（Pin38/40/37/13）；2026-12-31 22:03 已改线并复测正确：左绿 Pin36→Pin40、右黄 Pin35→Pin37，四路在 GPIO20/21/26/27（旧 Pin36/Pin35 空出）。',
     '• 默认 dry-run / enable_motors: false；真实输出三重联锁：YAML enable_motors: true + --backend lgpio + --enable（缺一退出 2）。',
     '• 先 dry-run：.venv/bin/python -m pi.tools.motor_probe --side left --duty 0.12 --seconds 2；架空车轮后真点动再追加 --backend lgpio --enable。',
     '• 首次只点一侧、低占空比、≤2 秒；手边急停；有异味/发烫/异响立即断电；正常后再试另一侧和 both。',
     '• 方向反：优先改 YAML left_invert/right_invert（或对调该电机红/白线），不要改逻辑线；停止/看门狗自动滑行。',
-    '• 编码器软件仍不读取、无速度闭环/里程计；真实电机/霍尔已完成首次上电诊断（2026-12-31），改线后复测见 docs/gpio_wiring.md。',
+    '• 编码器软件仍不读取、无速度闭环/里程计；真实电机/霍尔已完成首次上电诊断并改线复测四路正确（2026-12-31）；详见 docs/gpio_wiring.md。',
 ]
 for s in notes:
     ey = wrapped(d, 880, ey, s, 11.8, INK, 858, 19, False, 'E-n') + 3

@@ -3,7 +3,7 @@
 """Raspberry Pi 5 全部 GPIO 接线总图（电机 + 霍尔编码器 + ICM-45686 IMU）。
 
 2026-12-31 实测版：把当前所有接到 GPIO 的线（电机逻辑 4、编码器 4、IMU 5）
-及 3.3V/GND/5V/保留脚画在一张图里；标出编码器当前实测误插与目标引脚。
+及 3.3V/GND/5V/保留脚画在一张图里；标出编码器 2026-12-31 改线后实测正确的 4 个引脚（旧 Pin35/36 已空出）。
 输出：docs/images/gpio_all_wiring.png。
 """
 import os
@@ -130,7 +130,7 @@ d = ImageDraw.Draw(im)
 
 # ---------------- Header ----------------
 text(d, 34, 14, 'Raspberry Pi 5 全部 GPIO 接线总图（电机驱动 + 霍尔编码器 + ICM-45686 IMU）', 25, INK, True, 'la', None, 'H1')
-text(d, 34, 54, '2026-12-31 实测版｜全部接到 GPIO 的线 = 13 根信号（电机逻辑 4 + 编码器 4 + IMU 5）+ 共用 3.3V/GND；紫=电机、黄/绿=编码器、红框=当前误插、青=IMU、蓝=3.3V、橙=5V 警告、灰=未接/保留。', 11.0, GREY, False, 'la', None, 'H2')
+text(d, 34, 54, '2026-12-31 22:03 改线复测版｜全部接到 GPIO 的线 = 13 根信号（电机逻辑 4 + 编码器 4 + IMU 5）+ 共用 3.3V/GND；紫=电机、黄/绿=编码器（均已复测）、青=IMU、蓝=3.3V、橙=5V 警告、灰=未接/保留（旧 Pin35/36 已空出）。', 11.0, GREY, False, 'la', None, 'H2')
 d.line([(34, 86), (W - 34, 86)], fill=GREY, width=1)
 
 # ================= Panel A: 40-pin header map =================
@@ -186,12 +186,12 @@ PIN_INFO = {
     32: ('GPIO12', 'pwm-2chan 未接线', 'reserved'),
     33: ('GPIO13', 'pwm-2chan 未接线', 'reserved'),
     34: ('GND', '共地', 'gnd'),
-    35: ('GPIO19', '! 右黄 C1/A 现插错 → 改 Pin37', 'e_warn'),
-    36: ('GPIO16', '! 左绿 C2/B 现插错 → 改 Pin40', 'e_warn'),
-    37: ('GPIO26', '编码器右黄 C1/A（目标）', 'e_y'),
+    35: ('GPIO19', '空出（原 Pin35 右黄误插，已改 Pin37）', 'reserved'),
+    36: ('GPIO16', '空出（原 Pin36 左绿误插，已改 Pin40）', 'reserved'),
+    37: ('GPIO26', '编码器右黄 C1/A ✓（22:03 已改）', 'e_y'),
     38: ('GPIO20', '编码器左黄 C1/A ✓', 'e_y'),
     39: ('GND', '共地', 'gnd'),
-    40: ('GPIO21', '编码器左绿 C2/B（目标）', 'e_g'),
+    40: ('GPIO21', '编码器左绿 C2/B ✓（22:03 已改）', 'e_g'),
 }
 assert set(PIN_INFO) == set(range(1, 41)), 'PIN_INFO 必须覆盖 1..40'
 
@@ -216,9 +216,9 @@ d.rounded_rectangle([NB[0], NB[1], NB[2], NB[3]], radius=8, fill=L_NOTE, outline
 text(d, NB[0] + 14, NB[1] + 10, '图例 / 关键说明', 12.2, INK, True, 'la', NB, 'A-note-t')
 yy = NB[1] + 34
 for s in (
-    '• 共 13 根 GPIO 信号线：电机逻辑 4（Pin11/12/15/16）+ 编码器 4（目标 Pin38/40/37/13；当前实测在 Pin38/36/35/13）+ IMU 5（Pin23/19/21/24/22）。',
+    '• 共 13 根 GPIO 信号线：电机逻辑 4（Pin11/12/15/16）+ 编码器 4（Pin38/40/37/13，22:03 已改线并复测；旧 Pin36/35 已空出）+ IMU 5（Pin23/19/21/24/22）。',
     '• 2026-12-31 实测：左驱动只带动 A 通道（原 left）、右驱动只带动 B 通道（原 right）；两组霍尔均为正交有效（0 非法跳步）。',
-    '• 当前误插：Pin36 是左绿 C2/B（应改 Pin40）、Pin35 是右黄 C1/A（应改 Pin37）；改线后 Pin36/Pin35 空出。',
+    '• 已改线（2026-12-31 22:03）：左绿 Pin36→Pin40、右黄 Pin35→Pin37；复测四路在 GPIO20/21/26/27，旧 Pin36/Pin35 全程 0、已空出。',
     '• 电机电源 VM（5–17V）不接 GPIO；编码器蓝/黑接 3.3V/GND；IMU 只接 3.3V，严禁 5V（Pin2/4）。',
     '• 物理 Pin13=BCM27，不是 BCM13/Pin33；IMU 细节看 docs/images/imu_wiring.png，编码器线色看 motor_encoder_wiring.png。',
 ):
@@ -226,12 +226,12 @@ for s in (
 
 # ================= Panel B: measured status =================
 B = (920, 100, 1770, 640)
-panel(d, B, 'B  2026-12-31 实测现状与改线清单', '测法：8–12% 占空比单侧点动 + 四路/扫描 GPIO 边沿计数与正交解码；编码器只读监视工具 pi.tools.encoder_watch（不驱动电机）。', 10.2)
+panel(d, B, 'B  2026-12-31 实测现状（22:03 已改线并复测）', '测法：8–12% 占空比单侧点动 + 四路/扫描 GPIO 边沿计数与正交解码；编码器只读监视工具 pi.tools.encoder_watch（不驱动电机）。', 10.2)
 
 cards = [
     (936, 178, 'A 通道 · 左黄 C1/A', 'Pin38 / GPIO20', '✓ 实测正确', '与目标一致；config left.a=20', 'ok'),
-    (1352, 178, 'A 通道 · 左绿 C2/B', '当前 Pin36 / GPIO16', '✗ 应改到 Pin40 / GPIO21', '改线后 config left.b=21', 'bad'),
-    (936, 284, 'B 通道 · 右黄 C1/A', '当前 Pin35 / GPIO19', '✗ 应改到 Pin37 / GPIO26', '改线后 config right.a=26', 'bad'),
+    (1352, 178, 'A 通道 · 左绿 C2/B', 'Pin40 / GPIO21', '✓ 已改线并复测', '2026-12-31 22:03；config left.b=21', 'ok'),
+    (936, 284, 'B 通道 · 右黄 C1/A', 'Pin37 / GPIO26', '✓ 已改线并复测', '2026-12-31 22:03；config right.a=26', 'ok'),
     (1352, 284, 'B 通道 · 右绿 C2/B', 'Pin13 / GPIO27', '✓ 实测正确', '与目标一致；config right.b=27', 'ok'),
 ]
 for (cx, cy, head, big, status, small, kind) in cards:
@@ -249,8 +249,8 @@ for (cx, cy, head, big, status, small, kind) in cards:
 by = 402
 for s, col in (
     ('• 电机：左右驱动通道各自只带动同侧电机与编码器（没有整体接反）；四路霍尔均正交有效，invalid=0。', INK),
-    ('• 改线：左绿 Pin36→Pin40；右黄 Pin35→Pin37；改后与 configs/drive/motor_at8236.yaml 一致（左 A20/B21，右 A26/B27）。', INK),
-    ('• 编码器电源：蓝→3.3V（Pin1/17）、黑→GND；不接 AT8236；改线务必断电，改完再用 encoder_watch 复测。', INK),
+    ('• 改线（2026-12-31 22:03 完成并复测）：左绿 Pin36→Pin40；右黄 Pin35→Pin37；与 configs/drive/motor_at8236.yaml 一致（左 A20/B21，右 A26/B27）；旧 Pin36/Pin35 空出。', INK),
+    ('• 复测：右转→GPIO26/27、左转→GPIO20/21；旧 GPIO16/19 全程 0；电源蓝→3.3V（Pin1/17）、黑→GND，不接 AT8236。', INK),
     ('• 低占空比（8%）接近启动死区，复测可能因 VM 供电/电量偶发慢/停；建议 0.15–0.25 起步、车轮架空并确认共地。', DARKRED),
     ('• 只读监视：pi.tools.encoder_watch（GPIO16/19/20/21/26/27，内部上拉、不驱动电机）→ 手动转轮/拔线定位；结论以实测边沿计数为准。', INK),
     ('• 详图：docs/images/imu_wiring.png（IMU 5 根 GPIO 线 + 3.3V/GND）；docs/motor_drive.md §5.4 记录本次诊断；motor_encoder_wiring.png 给出 6-pin 线束线色。', INK),
@@ -280,10 +280,10 @@ C_ROWS = [
     ('电机', '左 IN2 (AIN2)', 'Pin12', 'GPIO18', '→ AT8236 AIN2（左逻辑，建议绿线）', 'motor'),
     ('电机', '右 IN1 (BIN1)', 'Pin15', 'GPIO22', '→ AT8236 BIN1（右逻辑，建议蓝线）', 'motor'),
     ('电机', '右 IN2 (BIN2)', 'Pin16', 'GPIO23', '→ AT8236 BIN2（右逻辑，建议紫线）', 'motor'),
-    ('编码器左', '黄 C1/A', 'Pin38', 'GPIO20', '→ 左霍尔 A；2026-12-31 实测已接对', 'e_y'),
-    ('编码器左', '绿 C2/B', 'Pin40', 'GPIO21', '→ 左霍尔 B；目标（当前误插 Pin36，需改）', 'e_g'),
-    ('编码器右', '黄 C1/A', 'Pin37', 'GPIO26', '→ 右霍尔 A；目标（当前误插 Pin35，需改）', 'e_y'),
-    ('编码器右', '绿 C2/B', 'Pin13', 'GPIO27', '→ 右霍尔 B；2026-12-31 实测已接对', 'e_g'),
+    ('编码器左', '黄 C1/A', 'Pin38', 'GPIO20', '→ 左霍尔 A；2026-12-31 实测正确', 'e_y'),
+    ('编码器左', '绿 C2/B', 'Pin40', 'GPIO21', '→ 左霍尔 B；22:03 已改线并复测', 'e_g'),
+    ('编码器右', '黄 C1/A', 'Pin37', 'GPIO26', '→ 右霍尔 A；22:03 已改线并复测', 'e_y'),
+    ('编码器右', '绿 C2/B', 'Pin13', 'GPIO27', '→ 右霍尔 B；2026-12-31 实测正确', 'e_g'),
     ('IMU', 'SCL / SCLK', 'Pin23', 'GPIO11', '→ ICM-45686 SCL（SPI0 时钟）', 'imu'),
     ('IMU', 'SDA / MOSI', 'Pin19', 'GPIO10', '→ ICM-45686 SDA（SPI0 主出）', 'imu'),
     ('IMU', 'AD0 / MISO', 'Pin21', 'GPIO9', '→ ICM-45686 AD0（SPI0 主入）', 'imu'),
@@ -315,13 +315,13 @@ for s, col in (
     ('• 保留/未接：Pin2/4=5V；Pin27/28=GPIO0/1 HAT ID；Pin32/33=GPIO12/13 pwm-2chan（未接线，当前电机用软件 PWM）；未接脚：Pin3/5/7/8/10/18/26/29/31。', INK),
     ('• IMU 不接脚：NC / INT2 / SCX / SDX / CLK_CTL；INT2 是 CLK_IN，不能当中断用；IMU 细节见 docs/images/imu_wiring.png。', INK),
     ('• 线色：编码器黄/绿/蓝/黑按原图线束；电机逻辑与 IMU 的线色为图示建议配色（实物可能不同，以 Pin/网络与通断为准）。', INK),
-    ('• 软件状态：真实电机/霍尔已做上电诊断；驱动默认仍是 dry-run + enable_motors:false；编码器引脚仅预留，当前不读取、不参与闭环/里程计。', INK),
-    ('• 下一步：改线（Pin36→Pin40、Pin35→Pin37）→ encoder_watch 复测四路均动 → 确定减速比/轮径，再接入编码器读取与里程计。', INK),
+    ('• 软件状态：真实电机/霍尔已完成诊断、改线与四路复测（20/21/26/27）；驱动默认仍是 dry-run + enable_motors:false；编码器引脚仅预留，当前软件不读取、不参与闭环/里程计。', INK),
+    ('• 下一步：编码器软件读取/测速/里程计 → 速度闭环；再做通电驱动+编码器联动、载重/温升/长时运行与硬件 PWM 评估。', INK),
 ):
     dy = wrapped(d, 936, dy, s, 9.8, col, 812, 18, False, D, 'D-note')
 
 # Footer
-text(d, 34, 1528, '2026-12-31｜hardware/make_gpio_wiring.py 生成｜配套：docs/images/imu_wiring.png（IMU 细节）、docs/gpio_wiring.md（总表与实测记录）｜接线以断电核对/万用表为准，改线后建议用 pi.tools.encoder_watch 复测。', 9.6, GREY, False, 'la', None, 'F1')
+text(d, 34, 1528, '2026-12-31｜hardware/make_gpio_wiring.py 生成｜配套：docs/images/imu_wiring.png、docs/gpio_wiring.md｜22:03 已改线并复测四路正确（GPIO20/21/26/27）；后续接线改动仍须断电核对并用 pi.tools.encoder_watch 复测。', 9.6, GREY, False, 'la', None, 'F1')
 
 # ---------------- Layout self-check ----------------
 issues = []

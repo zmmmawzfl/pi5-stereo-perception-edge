@@ -267,7 +267,7 @@ cols = [
     (604, 540, '当前软件状态（2026-12-31）', [
         '• 编码器配置已预留：左 A/B=GPIO20/21，右 A/B=GPIO26/27（configs/drive/motor_at8236.yaml）。',
         '• 尚无编码器读取/计数/测速/里程计代码；接上线不会自动生效。',
-        '• 2026-12-31 实测当前接线：左黄 Pin38✓、左绿 Pin36（应改 Pin40）；右黄 Pin35（应改 Pin37）、右绿 Pin13✓；详见 docs/gpio_wiring.md。',
+        '• 2026-12-31 22:03 已改线并复测：左黄 Pin38、左绿 Pin40、右黄 Pin37、右绿 Pin13 全部正确（GPIO20/21/26/27，旧 Pin36/Pin35 空出）；详见 docs/gpio_wiring.md。',
         '• 电机驱动：lgpio 软件 PWM 默认 500Hz，GPIO17/18/22/23；真实输出需 backend=lgpio + enable_motors:true + --enable。',
         '• 真实电机已做 8–12% 短时点动与四路霍尔正交诊断；转向、载重、温升、电流、堵转保护未验证；未做编码器闭环、速度 PID、odom/Nav2。',
     ]),
