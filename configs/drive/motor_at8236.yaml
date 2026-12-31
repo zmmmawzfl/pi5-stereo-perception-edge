@@ -53,9 +53,10 @@ drive:
     right: {in1: 22, in2: 23}   # BIN1=GPIO22(Pin15), BIN2=GPIO23(Pin16) → 右电机 B
   # 编码器引脚：仅预留（模块无编码器接口；电机 6-pin 编码器线暂不接；本轮软件不读取、不占用、不参与闭环）；
   # 数值为 BCM GPIO：left 20/21、right 26/27 = 物理 Pin 38/40/37/13；若以后接编码器再用，仍做范围/保留/冲突校验。
+  # 线色（按电机照片图例，黄/绿 C1/C2 具体对应以实物通断为准）：左 黄→GPIO20(Pin38)、绿→GPIO21(Pin40)；右 黄→GPIO26(Pin37)、绿→GPIO27(Pin13)；蓝→Pi 3.3V、黑→Pi GND；直连 Pi，不接 AT8236。
   encoders:
-    left: {a: 20, b: 21}        # 预留：左编码器 A/B
-    right: {a: 26, b: 27}       # 预留：右编码器 A/B
+    left: {a: 20, b: 21}        # 预留：左编码器 C1/A=GPIO20(Pin38)、C2/B=GPIO21(Pin40)
+    right: {a: 26, b: 27}       # 预留：右编码器 C1/A=GPIO26(Pin37)、C2/B=GPIO27(Pin13)
   # 底盘几何：以下为占位值，必须按实车实测（轮胎半径、两轮中心距）修改后再用于 cmd_vel！
   geometry:
     wheel_radius_m: 0.0325      # 占位：轮胎半径（m），按实车轮胎实测修改
