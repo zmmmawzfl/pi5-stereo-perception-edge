@@ -3,7 +3,7 @@
 > 状态：2026-12-30 按实物照片核对模块为 **MD-AT8236 V1.0**（2×AT8236、2×7 排针、无编码器接口/ENA/STBY）。**2026-12-31 已完成真实电机上电点动、首次霍尔编码器诊断，并于当晚改线复测四路正确（GPIO20/21/26/27）**：左右电机均可由对应侧驱动、四路霍尔均有正交输出；首次诊断发现两根信号线插错（左绿 B=Pin36 应改 Pin40/GPIO21；右黄 A=Pin35 应改 Pin37/GPIO26），现已改线并复测通过，详见 §5.4 与 [gpio_wiring.md](gpio_wiring.md)。
 > 接线图（含线色/电机 6-pin 线色）：[motor_at8236_wiring.png](images/motor_at8236_wiring.png)（由 `hardware/make_motor_wiring.py` 生成）；编码器/6-pin 分流示意图：[motor_encoder_wiring.png](images/motor_encoder_wiring.png)（由 `hardware/make_encoder_wiring.py` 生成）；**全部 GPIO 总图（电机+编码器+IMU+电源）**：[gpio_all_wiring.png](images/gpio_all_wiring.png)（由 `hardware/make_gpio_wiring.py` 生成，说明见 [gpio_wiring.md](gpio_wiring.md)）；IMU 细节：[imu_wiring.png](images/imu_wiring.png)。
 > 软件默认 **dry-run / enable_motors: false**：不初始化 lgpio、不输出真实 PWM；真实输出需三重联锁，见 §4.1。
-> 说明：代码、dry-run 与测试已验证；**真实电机/霍尔已完成首次上电诊断**（§5.4；低占空比 8–12%，之后默认仍为 dry-run）。本机 lgpio 0.2.2 已装，`/dev/gpiochip0` 存在，用户 `chenai` 在 `gpio` 组。编码器只读软件已实现（§5.5，`pi.tools.encoder_read`）；里程计/速度闭环仍未实现。
+> 说明：代码、dry-run 与测试已验证；**真实电机/霍尔已完成首次上电诊断**（§5.4；低占空比 8–12%，之后默认仍为 dry-run）。本机 lgpio 0.2.2 已装，`/dev/gpiochip0` 存在，用户 `chenai` 在 `gpio` 组。编码器只读软件已实现（§5.5，`pi.tools.encoder_read`），2027-01-01 已通过 0.20 duty 通电联动验证；里程计/速度闭环仍未实现。
 
 ## 1. 硬件与接线
 
@@ -235,7 +235,7 @@ dry-run 实测输出（2026-12-29）：
 - **改线后复测（2026-12-31 22:03，`encoder_watch`，165.69 s）**：右转 → GPIO26=363、GPIO27=362；左转 → GPIO20=589、GPIO21=589；旧 GPIO16/19 全程 0；四路均在目标脚、正交正常；记录见本机 `runs/motor_hall_test_20261231/encoder_watch_left_check.json`。
 - **只读定位工具**：`python -m pi.tools.encoder_watch --seconds 180` 只读监视 GPIO16/19/20/21/26/27（内部上拉、不驱动电机），每 0.5 s 输出区间/累计边沿，适合手动转轮/拔线定位；改线后重测应见四路（20/21/26/27）均有计数。
 - **方向**：左正占空比 A 超前 B、右正占空比 B 超前 A；通常与左右镜像安装或右侧电源/信号线对调有关。装车后目测同号命令下两轮方向，再设 `left_invert`/`right_invert` 或读数取反，不能仅凭相位判为接错。
-- **仍未完成**：减速比/轮径、通电驱动下编码器联动复测、速度闭环/里程计、载重/温升/长时间运行、真实底盘/VIO/Nav2。
+- **仍未完成**：减速比/轮径/CPR 标定、速度闭环/里程计、载重/温升/长时间运行、真实底盘/VIO/Nav2。
 - **总表/总图**：[gpio_wiring.md](gpio_wiring.md)、[gpio_all_wiring.png](images/gpio_all_wiring.png)。
 
 ### 5.5 `pi.tools.encoder_read`（编码器只读读取，2026-12-31 新增）
@@ -250,8 +250,18 @@ cd /home/chenai/桌面/深度/raspberry-pi
 
 - 脚位取自 YAML `encoders`（left a/b=20/21、right a/b=26/27）；lgpio claim input + **内部上拉**，退出时释放。**只读，不写 PWM、不驱动电机、不需要 `--enable`**。
 - 有 `--left-cpr/--right-cpr` 时每侧增加 `counts_per_rev`、`rev_per_s`、`rpm`；JSON 顶层为 `tool`、`requested_seconds`、`elapsed_s`、`left`、`right`、`stopped_by_signal`、`started_at`。
-- 单测 `tests/test_encoder_read.py` 16 tests OK。2026-12-31 真机：静态 2 s 四路全 0；重启后 `motor_probe` 报 applied duty，但 0.2 / 0.5 / 1.0 占空比下 `encoder_read` / `encoder_watch` 都是 0 边沿（当时电机不转；重启前 23:34 全速可转）→ **通电电机→编码器联动仍未验证**，先查 VM 供电/线束。
+- 单测 `tests/test_encoder_read.py` 16 tests OK。2026-12-31 真机：静态 2 s 四路全 0；重启后 `motor_probe` 报 applied duty，但 0.2 / 0.5 / 1.0 占空比下 `encoder_read` / `encoder_watch` 都是 0 边沿（当时电机不转；重启前 23:34 全速可转）→ 当时 **通电电机→编码器联动仍未验证**。**后经用户确认当时误关了电机电源；2027-01-01 正确上电后已通过（见 §5.5.1）。**
 - 已知用户口述：两电机 170 rpm、减速比 35；每转计数（PPR/CPR）未知，暂不写 `--left-cpr/--right-cpr` 的实测值。
+
+#### 5.5.1 2027-01-01 首次通过通电驱动下联动验证
+
+用户开启电机电源后，mac-dsh 用 `encoder_read --seconds 9 --interval 0.5` 同步单侧 `motor_probe --duty 0.20 --seconds 2.0 --backend lgpio --enable`（临时 enabled 配置在 runs 内，未改仓库主配置）：
+
+- 左：`count=+1644`，`valid_edges=1644`，`invalid=0`，`direction=forward`（2 s 脉冲期间约 822 counts/s）
+- 右：`count=+1611`，`valid_edges=1611`，`invalid=0`，`direction=forward`（2 s 脉冲期间约 805 counts/s）
+- 停止后计数保持稳定；前几次 0 边沿是用户误关电机电源，不是软件故障。
+- 原始记录：`raspberry-pi/runs/encoder_live_20270101/retry_duty020.json`、`retry_encoder_020.log`、`retry_left_020.log`、`retry_right_020.log`。
+- 仍未做：CPR/转速（rpm）标定、速度闭环、里程计；`encoder_read` 仍只读、不参与控制。
 
 ## 6. 首次上电与安全顺序
 
@@ -286,7 +296,7 @@ cd /home/chenai/桌面/深度/raspberry-pi
 ## 9. 已知限制与未验证项
 
 - **真实电机仅完成低占空比短时点动、霍尔诊断与改线后四路复测**（2026-12-31，§5.4）：左右驱动通路、四路霍尔正交输出及改线后脚位（20/21/26/27）已验证；但转向、通电驱动+编码器联动、载重、温升、电流、堵转保护、长时间运行仍未验证，载重/装车测试需按 §6 架空起步。
-- 2026-12-31 已接编码器、完成只读诊断并改线复测四路正确（GPIO20/21/26/27，§5.4），并新增只读软件解码 `pi.tools.encoder_read`（§5.5，16 项单测）；但通电电机→编码器联动复测仍未通过（重启后测 0 边沿），无速度闭环、无真实里程计；`geometry` 是占位值，需实测轮径/轮距与减速比。
+- 2026-12-31 已接编码器、完成只读诊断并改线复测四路正确（GPIO20/21/26/27，§5.4），并新增只读软件解码 `pi.tools.encoder_read`（§5.5，16 项单测）；2027-01-01 0.20 duty 通电联动首次通过（左 +1644 / 右 +1611，invalid=0），但 CPR/转速标定、速度闭环、真实里程计仍无；`geometry` 是占位值，需实测轮径/轮距与减速比。
 - lgpio 软件 PWM 有 CPU/抖动限制；高频率/低实时性下占空比可能抖动；不适合高精度速度控制（硬件 PWM 取舍见 §2.1）。
 - 无硬件过流/过温/反接保护（依赖模块与外部保险）；单路 3A/峰值 6A，电机堵转可能触发模块保护/损坏。
 - ZMQ 无认证/加密；默认仅本机 `127.0.0.1`；跨机需显式绑定且限隔离网络。

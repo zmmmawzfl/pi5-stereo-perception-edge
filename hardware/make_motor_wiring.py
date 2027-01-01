@@ -234,7 +234,7 @@ notes = [
     '• 先 dry-run：.venv/bin/python -m pi.tools.motor_probe --side left --duty 0.12 --seconds 2；架空车轮后真点动再追加 --backend lgpio --enable。',
     '• 首次只点一侧、低占空比、≤2 秒；手边急停；有异味/发烫/异响立即断电；正常后再试另一侧和 both。',
     '• 方向反：优先改 YAML left_invert/right_invert（或对调该电机红/白线），不要改逻辑线；停止/看门狗自动滑行。',
-    '• 编码器软件仍不读取、无速度闭环/里程计；真实电机/霍尔已完成首次上电诊断并改线复测四路正确（2026-12-31）；详见 docs/gpio_wiring.md。',
+    '• 编码器只读软件 encoder_read 已实现并已通过通电联动（2027-01-01）；无速度闭环/里程计；真实电机/霍尔已完成首次上电诊断并改线复测四路正确（2026-12-31）；详见 docs/gpio_wiring.md。',
 ]
 for s in notes:
     ey = wrapped(d, 880, ey, s, 11.8, INK, 858, 19, False, 'E-n') + 3
