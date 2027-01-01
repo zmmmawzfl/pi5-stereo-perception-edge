@@ -260,7 +260,7 @@ cd /home/chenai/桌面/深度/raspberry-pi
 - 左：`count=+1644`，`valid_edges=1644`，`invalid=0`，`direction=forward`（2 s 脉冲期间约 822 counts/s）
 - 右：`count=+1611`，`valid_edges=1611`，`invalid=0`，`direction=forward`（2 s 脉冲期间约 805 counts/s）
 - 停止后计数保持稳定；前几次 0 边沿是用户误关电机电源，不是软件故障。
-- 原始记录：`raspberry-pi/runs/encoder_live_20270101/retry_duty020.json`、`retry_encoder_020.log`、`retry_left_020.log`、`retry_right_020.log`。
+- 原始记录：`runs/encoder_live_20270101/retry_duty020.json`、`retry_encoder_020.log`、`retry_left_020.log`、`retry_right_020.log`。
 - 仍未做：CPR/转速（rpm）标定、速度闭环、里程计；`encoder_read` 仍只读、不参与控制。
 
 ## 6. 首次上电与安全顺序
